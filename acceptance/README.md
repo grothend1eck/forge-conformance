@@ -11,18 +11,11 @@ UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance -count=1 \
   -run '^TestPullRequests$/^forgejo$/^draft$' ./acceptance/forge
 ```
 
-`forge/pullrequest_test.go` describes the behavior. `forge/gitea_test.go`
-sets up both servers and reads back the result. Add a regression to the
-shared check to run it on every implementation that uses it. Register a
-new capability with `t.Run` and `acceptance.Parallel`:
-
-```go
-t.Run("draft", acceptance.Parallel(s.newRepo, checkDraftPreservation))
-```
-
-Register `draft` on servers that support drafts, `auto-merge` on those
-with merge scheduling and required checks, and `draft-prevents-auto-merge`
-where drafts and scheduling coexist.
+`forge/pullrequest_test.go` defines the checks. Add a regression there to
+exercise every participating forge. The adapters prepare repositories and
+read back the results. `testPullRequests` runs the four checks for forges
+supporting drafts and auto-merge. A forge with fewer capabilities can run
+individual checks, e.g. `checkPublication(t, repo)`.
 
 `CLI.Run(t, args...)` returns `Stdout`, `Stderr` and `ExitCode`. Each run
 gets a fresh home. Set `CLI.Dir` to reuse a working directory across runs.
@@ -36,16 +29,17 @@ the package's `testdata/fuzz/<target>/` and run `go test` there.
 
 ## GitHub.com
 
-Pull requests compile the hosted tests. `GitHub acceptance` runs them on
-`main` nightly and on manual dispatch. The same four checks run serially,
-each on a new branch in `<owner>/acceptance-github`. The tests close open
-requests and delete their branches. Closed requests remain visible.
+The `Acceptance` workflow compiles all adapters on pull requests. Its
+optional GitHub job runs nightly on `main` or when you select `github`
+on a manual run. The same four checks run serially, each on a new branch
+in `<owner>/acceptance-github`. The tests close open requests and delete
+their branches. Closed requests remain visible.
 
 One-time setup:
 
 1. Create a public, standalone `acceptance-github` repository under the same
-   owner. Initialize `main`, disable Actions, protect `main` against updates
-   and deletion, and allow auto-merge.
+   owner. Initialize `main`, disable Actions and allow auto-merge. Add an
+   active ruleset restricting updates and deletions on `main`.
 2. Add an active branch ruleset for `acc-*`. Require the `acceptance/ci`
    status, allow creation without it, and leave deletion enabled. Give the
    App no bypass. The test posts the status after checking that the PR waits.
@@ -62,6 +56,6 @@ For a local run, use a short-lived installation token in
 
 ```sh
 go build -o bin/updatecli .
-UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance,hosted \
-  -count=1 -v -timeout=12m ./acceptance/forge
+UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance \
+  -count=1 -v -timeout=12m ./acceptance/forge -args -sandbox=github
 ```

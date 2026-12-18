@@ -17,14 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Parallel runs setup and check in the same parallel subtest.
-func Parallel[T any](setup func(*testing.T) T, check func(*testing.T, T)) func(*testing.T) {
-	return func(t *testing.T) {
-		t.Parallel()
-		check(t, setup(t))
-	}
-}
-
 type CLI struct {
 	Dir     string
 	Env     []string

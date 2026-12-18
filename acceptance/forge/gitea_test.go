@@ -1,4 +1,4 @@
-//go:build acceptance && !hosted
+//go:build acceptance
 
 package forge_test
 
@@ -20,10 +20,9 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	"github.com/testcontainers/testcontainers-go/wait"
-	"github.com/updatecli/updatecli/acceptance"
 )
 
-func TestPullRequests(t *testing.T) {
+func testContainers(t *testing.T) {
 	for name, image := range map[string]string{
 		"gitea":   "gitea/gitea:28.2.0@sha256:30777c91280d973fa02be48b1ade735bd6859e8f6f7af3b4444d519437852504",
 		"forgejo": "data.forgejo.org/forgejo/forgejo:17.0.0@sha256:06d38310de496a10186d952bdad5ca764c153c8023ede8dfa0944c79a1dc5412",
@@ -31,10 +30,7 @@ func TestPullRequests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := startGitea(t, name, image)
-			t.Run("publish", acceptance.Parallel(s.newRepo, checkPublication))
-			t.Run("draft", acceptance.Parallel(s.newRepo, checkDraftPreservation))
-			t.Run("auto-merge", acceptance.Parallel(s.newRepo, checkAutoMerge))
-			t.Run("draft-prevents-auto-merge", acceptance.Parallel(s.newRepo, checkDraftPreventsAutoMerge))
+			testPullRequests(t, s.newRepo, s.protectedRepo)
 		})
 	}
 }
@@ -115,6 +111,7 @@ type giteaRepo struct {
 
 func (s *giteaServer) newRepo(t *testing.T) *giteaRepo {
 	t.Helper()
+	t.Parallel()
 	name := "app-" + strings.ToLower(rand.Text())
 	// The SDK initializes its services lazily on the first request.
 	client := s.newClient(t, s.ownerAuth)
@@ -131,6 +128,16 @@ func (s *giteaServer) newRepo(t *testing.T) *giteaRepo {
 	_, err = repos.AddCollaborator(t.Context(), owner, name, bot, gitea.AddCollaboratorOption{Permission: new(gitea.AccessModeWrite)})
 	require.NoError(t, err)
 	return &giteaRepo{giteaServer: s, client: client, name: name}
+}
+
+func (s *giteaServer) protectedRepo(t *testing.T) *giteaRepo {
+	t.Helper()
+	r := s.newRepo(t)
+	_, _, err := r.client.Repositories.CreateBranchProtection(t.Context(), owner, r.name, gitea.CreateBranchProtectionOption{
+		RuleName: r.baseBranch(), EnableStatusCheck: true, StatusCheckContexts: []string{"ci"},
+	})
+	require.NoError(t, err)
+	return r
 }
 
 func (r *giteaRepo) baseBranch() string { return "stable" }
@@ -195,14 +202,6 @@ func (r *giteaRepo) mergeScheduled(t *testing.T, number int64) bool {
 		}
 	}
 	return false
-}
-
-func (r *giteaRepo) requireCheck(t *testing.T) {
-	t.Helper()
-	_, _, err := r.client.Repositories.CreateBranchProtection(t.Context(), owner, r.name, gitea.CreateBranchProtectionOption{
-		RuleName: r.baseBranch(), EnableStatusCheck: true, StatusCheckContexts: []string{"ci"},
-	})
-	require.NoError(t, err)
 }
 
 func (r *giteaRepo) passCheck(t *testing.T, sha string) {

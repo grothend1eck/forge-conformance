@@ -1,4 +1,4 @@
-//go:build acceptance && hosted
+//go:build acceptance
 
 package forge_test
 
@@ -30,7 +30,7 @@ type githubSandbox struct {
 	owner, token string
 }
 
-func TestGitHubPullRequests(t *testing.T) {
+func testGitHub(t *testing.T) {
 	owner := os.Getenv("ACCEPTANCE_GITHUB_OWNER")
 	token := os.Getenv("ACCEPTANCE_GITHUB_TOKEN")
 	require.NotEmpty(t, owner, "set ACCEPTANCE_GITHUB_OWNER")
@@ -47,13 +47,14 @@ func TestGitHubPullRequests(t *testing.T) {
 	require.False(t, strings.EqualFold(os.Getenv("GITHUB_REPOSITORY"), repo.GetFullName()), "refusing to test in the source repository")
 	require.False(t, repo.GetFork())
 	require.Equal(t, "main", repo.GetDefaultBranch())
+	rules, _, err := client.Repositories.GetRulesForBranch(t.Context(), owner, sandbox, "main")
+	require.NoError(t, err)
+	require.NotEmpty(t, rules.Update, "lock main against updates")
+	require.NotEmpty(t, rules.Deletion, "lock main against deletion")
 
 	s := &githubSandbox{client: client, owner: owner, token: token}
 	s.removeStaleBranches(t)
-	t.Run("publish", func(t *testing.T) { checkPublication(t, s.newRepo(t)) })
-	t.Run("draft", func(t *testing.T) { checkDraftPreservation(t, s.newRepo(t)) })
-	t.Run("auto-merge", func(t *testing.T) { checkAutoMerge(t, s.newRepo(t)) })
-	t.Run("draft-prevents-auto-merge", func(t *testing.T) { checkDraftPreventsAutoMerge(t, s.newRepo(t)) })
+	testPullRequests(t, s.newRepo, s.protectedRepo)
 }
 
 type githubRepo struct {
@@ -160,18 +161,20 @@ func (r *githubRepo) mergeScheduled(t *testing.T, number int64) bool {
 	return r.request(t, number).GetAutoMerge() != nil
 }
 
-func (r *githubRepo) requireCheck(t *testing.T) {
+func (s *githubSandbox) protectedRepo(t *testing.T) *githubRepo {
 	t.Helper()
+	r := s.newRepo(t)
 	rules, _, err := r.client.Repositories.GetRulesForBranch(t.Context(), r.owner, sandbox, r.base)
 	require.NoError(t, err)
 	for _, rule := range rules.RequiredStatusChecks {
 		for _, status := range rule.Parameters.RequiredStatusChecks {
 			if status.Context == check {
-				return
+				return r
 			}
 		}
 	}
 	t.Fatalf("%s must require %s", r.base, check)
+	return nil
 }
 
 func (r *githubRepo) passCheck(t *testing.T, sha string) {

@@ -5,12 +5,38 @@ package forge_test
 import (
 	"cmp"
 	"encoding/base64"
+	"flag"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/acceptance"
 )
+
+var sandboxTarget = flag.String("sandbox", "", "run against a dedicated forge sandbox")
+
+func TestPullRequests(t *testing.T) {
+	switch *sandboxTarget {
+	case "":
+		testContainers(t)
+	case "github":
+		t.Run("github", testGitHub)
+	default:
+		t.Fatalf("unknown forge sandbox %q", *sandboxTarget)
+	}
+}
+
+type pullRequestRepository interface {
+	draftRepository
+	protectedRepository
+}
+
+func testPullRequests[R pullRequestRepository](t *testing.T, newRepo, protectedRepo func(*testing.T) R) {
+	t.Run("publish", func(t *testing.T) { checkPublication(t, newRepo(t)) })
+	t.Run("draft", func(t *testing.T) { checkDraftPreservation(t, newRepo(t)) })
+	t.Run("auto-merge", func(t *testing.T) { checkAutoMerge(t, protectedRepo(t)) })
+	t.Run("draft-prevents-auto-merge", func(t *testing.T) { checkDraftPreventsAutoMerge(t, newRepo(t)) })
+}
 
 type update struct {
 	version, title string
@@ -71,7 +97,7 @@ func openRequest(t *testing.T, repo repository, version string) pullRequest {
 	return pr
 }
 
-func checkPublication[R repository](t *testing.T, repo R) {
+func checkPublication(t *testing.T, repo repository) {
 	before := repo.branches(t)
 	repo.run(t, "apply", update{version: "v1"})
 	require.Equal(t, before, repo.branches(t))
@@ -131,7 +157,7 @@ func checkDraftUpdate(t *testing.T, repo repository, draft pullRequest, change u
 	require.Equal(t, versionFile("v1"), repo.file(t, repo.baseBranch()))
 }
 
-func checkDraftPreservation[R draftRepository](t *testing.T, repo R) {
+func checkDraftPreservation(t *testing.T, repo draftRepository) {
 	draft := createDraft(t, repo)
 	checkDraftUpdate(t, repo, draft, update{version: "v3"})
 	checkDraftUpdate(t, repo, draft, update{version: "v4", title: "Custom title"})
@@ -144,13 +170,11 @@ type mergeObserver interface {
 type protectedRepository interface {
 	repository
 	mergeObserver
-	requireCheck(t *testing.T)
 	passCheck(t *testing.T, sha string)
 	waitMerged(t *testing.T, number int64)
 }
 
-func checkAutoMerge[R protectedRepository](t *testing.T, repo R) {
-	repo.requireCheck(t)
+func checkAutoMerge(t *testing.T, repo protectedRepository) {
 	repo.run(t, "apply", update{version: "v2"})
 	pr := openRequest(t, repo, "v2")
 	require.False(t, repo.mergeScheduled(t, pr.number))
@@ -170,7 +194,7 @@ type draftMergeRepository interface {
 	mergeObserver
 }
 
-func checkDraftPreventsAutoMerge[R draftMergeRepository](t *testing.T, repo R) {
+func checkDraftPreventsAutoMerge(t *testing.T, repo draftMergeRepository) {
 	draft := createDraft(t, repo)
 	for _, change := range []update{
 		{version: "v3", autoMerge: true},
