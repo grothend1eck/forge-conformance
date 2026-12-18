@@ -1,0 +1,83 @@
+---
+name: Acceptance
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "27 4 * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Test environment
+        type: choice
+        options: [isolated, github]
+        default: isolated
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    name: Acceptance tests
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || inputs.target == 'isolated'
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: c344bde1eb58cb54dbca4287e375b1d6fbb2050b
+          persist-credentials: false
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: make test-acceptance
+
+  github:
+    name: GitHub.com sandbox
+    if: >-
+      (github.event_name == 'schedule' && vars.ACCEPTANCE_GITHUB_CLIENT_ID != '') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'github')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-acceptance
+      deployment: false
+    concurrency:
+      group: github-acceptance
+      cancel-in-progress: false
+    steps:
+      - name: Check sandbox configuration
+        if: github.ref != 'refs/heads/main' || vars.ACCEPTANCE_GITHUB_CLIENT_ID == ''
+        run: |
+          echo "::error::Select main and configure ACCEPTANCE_GITHUB_CLIENT_ID."
+          exit 1
+      - *checkout
+      - *setup-go
+      - name: Build Updatecli and the forge tests
+        run: |
+          go build -o bin/updatecli .
+          go test -c -tags=acceptance -o bin/forge.test ./acceptance/forge
+      - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        id: sandbox
+        with:
+          client-id: ${{ vars.ACCEPTANCE_GITHUB_CLIENT_ID }}
+          private-key: ${{ secrets.ACCEPTANCE_GITHUB_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: acceptance-github
+          permission-contents: write
+          permission-pull-requests: write
+          permission-statuses: write
+      - name: Test against GitHub.com
+        working-directory: acceptance/forge
+        env:
+          UPDATECLI_BIN: ${{ github.workspace }}/bin/updatecli
+          ACCEPTANCE_GITHUB_TOKEN: ${{ steps.sandbox.outputs.token }}
+          ACCEPTANCE_GITHUB_OWNER: ${{ github.repository_owner }}
+        run: ../../bin/forge.test -test.v -test.timeout=12m -sandbox=github
