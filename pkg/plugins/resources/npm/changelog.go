@@ -8,6 +8,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 
+	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
 	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
 )
 
@@ -24,8 +25,9 @@ func (n Npm) Changelog(from, to string) *result.Changelogs {
 	}
 
 	if n.data.Repository.Type == "git" && n.data.Repository.URL != "" {
-		if strings.HasPrefix(n.data.Repository.URL, "git+https://github.com/") {
-			url := strings.TrimPrefix(n.data.Repository.URL, "git+")
+		repositoryURL := n.data.Repository.URL
+		if strings.HasPrefix(repositoryURL, "git+https://github.com/") {
+			url := strings.TrimPrefix(repositoryURL, "git+")
 			url = strings.TrimPrefix(url, "https://")
 			url = strings.TrimPrefix(url, "ssh://")
 			url = strings.TrimSuffix(url, ".git")
@@ -35,25 +37,10 @@ func (n Npm) Changelog(from, to string) *result.Changelogs {
 			if releases := GetChangelogFromGitHub(url, from, to); releases != nil {
 				return releases
 			}
+		}
 
-			// Version on npm registry drops the v prefix but sometimes version on GitHub
-			// contains it so we try to fetch the changelog with and without the v prefix
-			vfrom := from
-			vto := to
-			if !strings.HasPrefix(vfrom, "v") && vfrom != "" {
-				vfrom = "v" + vfrom
-			}
-
-			if !strings.HasPrefix(vto, "v") && vto != "" {
-				vto = "v" + vto
-			}
-
-			if vfrom != from || vto != to {
-				if releases := GetChangelogFromGitHub(url, vfrom, vto); releases != nil {
-					return releases
-				}
-			}
-
+		if releases := giteaChangelog.SearchRepository(repositoryURL, from, to); releases != nil {
+			return releases
 		}
 	}
 
@@ -69,23 +56,18 @@ func filterVersions(versions []string, from, to string) []string {
 	}
 
 	foundFrom := false
-	foundTo := false
 
 	filteredVersions := []string{}
 
 	for _, version := range versions {
-		if from != "" {
-			if version == from {
-				foundFrom = true
-			}
+		if to != "" && version == to {
+			filteredVersions = append(filteredVersions, version)
+			break
 		}
 
-		if to != "" {
-			if version == to {
-				foundTo = true
-				filteredVersions = append(filteredVersions, version)
-				break
-			}
+		if from != "" && version == from {
+			foundFrom = true
+			continue
 		}
 
 		if foundFrom {
@@ -97,12 +79,7 @@ func filterVersions(versions []string, from, to string) []string {
 		return nil
 	}
 
-	if from != "" && !foundTo {
-		return filteredVersions
-	}
-
 	return filteredVersions
-
 }
 
 // GetChangelogFromGitHub returns the changelog from a GitHub repository

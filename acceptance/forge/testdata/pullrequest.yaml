@@ -1,0 +1,30 @@
+name: Bump app to {{ requiredEnv "VERSION" }}
+pipelineid: bump
+
+scms:
+  origin:
+    kind: '{{ requiredEnv "FORGE" }}'
+    spec:
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      owner: '{{ requiredEnv "OWNER" }}'
+      repository: '{{ requiredEnv "REPOSITORY" }}'
+      branch: '{{ requiredEnv "BRANCH" }}'
+
+targets:
+  version:
+    name: Update the app version
+    kind: yaml
+    scmid: origin
+    spec:
+      file: version.yaml
+      key: $.version
+      value: '{{ requiredEnv "VERSION" }}'
+
+actions:
+  bump:
+    kind: '{{ requiredEnv "FORGE" }}/pullrequest'
+    scmid: origin
+    spec:
+      title: '{{ env "TITLE" }}'
+      merge:
+        strategy: '{{ requiredEnv "MERGE" }}'

@@ -1,7 +1,4 @@
 
-GOVERSION=$(shell go version)
-export GOVERSION
-
 DOCKER_BUILDKIT=1
 export DOCKER_BUILDKIT
 
@@ -60,6 +57,11 @@ test: ## Execute the Golang's tests for updatecli
 
 test-short: ## Execute the Golang's tests for updatecli
 	go test ./... -short
+
+.PHONY: test-acceptance
+test-acceptance: ## Run the acceptance tests with Docker
+	go build -o bin/updatecli .
+	UPDATECLI_BIN="$(CURDIR)/bin/updatecli" go test -tags=acceptance -count=1 -v ./acceptance/...
 
 .PHONY: test-e2e
 test-e2e: ## Execute updatecli end to end tests

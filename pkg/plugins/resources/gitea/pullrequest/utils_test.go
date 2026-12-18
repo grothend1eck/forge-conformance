@@ -11,7 +11,14 @@ import (
 	giteasdk "gitea.dev/sdk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/acceptance/forge"
 )
+
+func FuzzDraftTitle(f *testing.F) {
+	forge.FuzzDraftTitle(f, []string{"WIP:", "[WIP]"}, func(current, requested string, draft bool) string {
+		return existingPullRequestTitle(requested, &giteasdk.PullRequest{Title: current, Draft: draft})
+	})
+}
 
 func TestIsRemoteBranchesExist(t *testing.T) {
 	pages := [][]string{

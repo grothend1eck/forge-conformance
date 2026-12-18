@@ -1,39 +1,67 @@
 # Acceptance tests
 
-The tests run a built Updatecli binary through its public commands. To run
-the shared runner's local YAML test, from the repository root:
+Run `make test-acceptance` with Docker running locally. It builds Updatecli
+and starts Gitea and Forgejo in parallel. Each test gets a private repository
+and runs the CLI as a collaborator. No forge credentials are needed.
+
+To repeat one case with the same build:
 
 ```sh
-mkdir -p bin
-go build -o bin/updatecli .
-UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance -count=1 ./acceptance/internal/cli
+UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance -count=1 \
+  -run '^TestPullRequests$/^forgejo$/^draft$' ./acceptance/forge
 ```
 
-[`internal/cli`](internal/cli) gives each test a working directory and home.
-Use `Run` for commands, file trees and compose runs. `Pipeline` is a shortcut
-for one manifest. Pass fixture variables explicitly, including `PATH` if
-the test supplies a tool of its own. The runner's proxy catches unexpected
-HTTP(S) from clients that use it; it isn't a network sandbox. The
-[local tests](internal/cli/runner_test.go) need no forge or hosted credentials.
+`forge/pullrequest_test.go` describes the behavior. `forge/gitea_test.go`
+sets up both servers and reads back the result. Add a regression to the
+shared check to run it on every implementation that uses it. Register a
+new capability with `t.Run` and `acceptance.Parallel`:
 
-The [forge suite](forge/README.md) adds disposable servers and checks their
-state with Git and the forge API.
+```go
+t.Run("draft", acceptance.Parallel(s.newRepo, checkDraftPreservation))
+```
 
-Put a regression beside the behavior it protects. If the bug needs a real
-service to reproduce, add a case to that capability. If a Go function alone
-can reproduce it, keep the test and any minimized fuzz input in its package.
+Register `draft` on servers that support drafts, `auto-merge` on those
+with merge scheduling and required checks, and `draft-prevents-auto-merge`
+where drafts and scheduling coexist.
 
-Families that compare multiple implementations can use
-[`internal/conformance`](internal/conformance). A profile supplies one
-fixture and a list of named capability functions. A file-only or single-tool
-test can use `testing.T` and the CLI runner directly.
+`CLI.Run(t, args...)` returns `Stdout`, `Stderr` and `ExitCode`. Each run
+gets a fresh home. Set `CLI.Dir` to reuse a working directory across runs.
+`CLI.Pipeline(t, mode, manifest)` resolves the manifest from the test package.
 
-CI runs an additional check against the native GoReleaser snapshot: an
-incompatible manifest must leave the target unchanged, while a compatible one
-can edit it. To run that check locally, use a full checkout with a reachable
-version tag and the GoReleaser version pinned in the workflow:
+`forge.FuzzDraftTitle` supplies the seeds and checks for title prefixes.
+The plugin's `FuzzDraftTitle` passes its prefixes and title function.
+`go test` replays the seeds on every pull request. The scheduled job
+discovers fuzz targets and saves failing inputs. Copy a reproducer into
+the package's `testdata/fuzz/<target>/` and run `go test` there.
+
+## GitHub.com
+
+Pull requests compile the hosted tests. `GitHub acceptance` runs them on
+`main` nightly and on manual dispatch. The same four checks run serially,
+each on a new branch in `<owner>/acceptance-github`. The tests close open
+requests and delete their branches. Closed requests remain visible.
+
+One-time setup:
+
+1. Create a public, standalone `acceptance-github` repository under the same
+   owner. Initialize `main`, disable Actions, protect `main` against updates
+   and deletion, and allow auto-merge.
+2. Add an active branch ruleset for `acc-*`. Require the `acceptance/ci`
+   status, allow creation without it, and leave deletion enabled. Give the
+   App no bypass. The test posts the status after checking that the PR waits.
+3. Install a dedicated private GitHub App only on `acceptance-github`.
+   Give it read/write access to **Contents**, **Pull requests** and
+   **Commit statuses**. Disable webhooks.
+4. In the source repository, restrict the `github-acceptance` environment
+   to the `main` branch. Store the App's PEM as the environment secret
+   `ACCEPTANCE_GITHUB_PRIVATE_KEY`. Set the **repository variable**
+   `ACCEPTANCE_GITHUB_CLIENT_ID` to the App's client ID to enable the job.
+
+For a local run, use a short-lived installation token in
+`ACCEPTANCE_GITHUB_TOKEN` and set `ACCEPTANCE_GITHUB_OWNER`:
 
 ```sh
-GOVERSION="$(go version)" goreleaser build --snapshot --clean --single-target --output "$PWD/bin/updatecli"
-UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance,candidate -count=1 ./acceptance/internal/cli
+go build -o bin/updatecli .
+UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance,hosted \
+  -count=1 -v -timeout=12m ./acceptance/forge
 ```
