@@ -1,32 +1,8 @@
 package nomad
 
 const (
-	// manifestTemplateMirrorCondition checks that the mirror serves the version
-	// the target is about to write, when the image is looked up upstream.
-	manifestTemplateMirrorCondition string = `{{- if or .MirrorCondition (not .CurrentTagAge.IsZero) }}
-conditions:
-{{- if .MirrorCondition }}
-  {{ .SourceID }}-mirror:
-    name: 'check container image "{{ .ImageName }}:{{ "{{" }} source "{{ .MirrorConditionSourceID }}" {{ "}}" }}" is available on the mirror'
-    kind: 'dockerimage'
-    sourceid: '{{ .MirrorConditionSourceID }}'
-    spec:
-      image: '{{ .ImageName }}'
-      {{- if .MirrorUsername }}
-      username: '{{ .MirrorUsername }}'
-      {{- end }}
-      {{- if .MirrorPassword }}
-      password: '{{ .MirrorPassword }}'
-      {{- end }}
-      {{- if .MirrorToken }}
-      token: '{{ .MirrorToken }}'
-      {{- end }}
-{{- end }}
-{{- template "currenttagage" .CurrentTagAge }}
-{{- end }}
-`
-	// manifestTemplateLatest is the Go template used to generate Nomad manifests
-	manifestTemplateLatest string = `name: 'deps(nomad): bump "{{ .ImageName }}" tag'
+	// manifestTemplate is the Go template used to generate Docker compose manifests
+	manifestTemplateLatest string = `name: 'deps(dockercompose): bump "{{ .ImageName }}" tag'
 {{- if .ActionID }}
 actions:
   {{ .ActionID }}:
@@ -34,11 +10,10 @@ actions:
 {{- end }}
 sources:
   {{ .SourceID }}:
-    name: 'get latest image tag for "{{ .SourceImageName }}"'
+    name: 'get latest image tag for "{{ .ImageName }}"'
     kind: 'dockerimage'
     spec:
-{{- template "age" .SourceAge }}
-      image: '{{ .SourceImageName }}'
+      image: '{{ .ImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -55,7 +30,7 @@ sources:
       {{- if .RegistryToken }}
       token: '{{ .RegistryToken }}'
       {{- end }}
-` + manifestTemplateMirrorCondition + `targets:
+targets:
   {{ .TargetID }}:
     name: 'deps(nomad): update Docker image "{{ .ImageName }}" to "{{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}"'
     kind: 'hcl'
@@ -79,11 +54,10 @@ actions:
 {{- end }}
 sources:
   {{ .SourceID }}:
-    name: 'get latest image tag for "{{ .SourceImageName }}"'
+    name: 'get latest image tag for "{{ .ImageName }}"'
     kind: 'dockerimage'
     spec:
-{{- template "age" .SourceAge }}
-      image: '{{ .SourceImageName }}'
+      image: '{{ .ImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -101,10 +75,10 @@ sources:
       token: '{{ .RegistryToken }}'
       {{- end }}
   {{ .SourceID }}-digest:
-    name: 'get latest image "{{ .SourceImageName }}" digest'
+    name: 'get latest image "{{ .ImageName }}" digest'
     kind: 'dockerdigest'
     spec:
-      image: '{{ .SourceImageName }}'
+      image: '{{ .ImageName }}'
       tag: '{{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}'
       {{- if .RegistryUsername }}
       username: '{{ .RegistryUsername }}'
@@ -117,7 +91,7 @@ sources:
       {{- end }}
     dependson:
       - '{{ .SourceID }}'
-` + manifestTemplateMirrorCondition + `targets:
+targets:
   {{ .TargetID }}:
     name: 'deps(nomad): update Docker image "{{ .ImageName }}" to "{{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}"'
     kind: 'hcl'
@@ -141,10 +115,10 @@ actions:
 {{- end }}
 sources:
   {{ .SourceID }}-digest:
-    name: 'get latest image "{{ .SourceImageName }}" digest'
+    name: 'get latest image "{{ .ImageName }}" digest'
     kind: 'dockerdigest'
     spec:
-      image: '{{ .SourceImageName }}'
+      image: '{{ .ImageName }}'
       tag: '{{ .ImageTag }}'
       {{- if .RegistryUsername }}
       username: '{{ .RegistryUsername }}'
@@ -155,7 +129,7 @@ sources:
       {{- if .RegistryToken }}
       token: '{{ .RegistryToken }}'
       {{- end }}
-` + manifestTemplateMirrorCondition + `targets:
+targets:
   {{ .TargetID }}:
     name: 'deps(nomad): update Docker image digest for "{{ .ImageName }}:{{ .ImageTag }}"'
     kind: 'hcl'

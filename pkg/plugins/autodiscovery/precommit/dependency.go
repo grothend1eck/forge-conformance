@@ -65,9 +65,6 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 		}
 
 		for _, repo := range data.Repos {
-			if repo.Rev == "" {
-				continue
-			}
 
 			if len(p.spec.Ignore) > 0 {
 				if p.spec.Ignore.isMatchingRules(p.rootDir, relativeFoundFile, repo.Repo, repo.Rev) {
@@ -107,9 +104,7 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 			}
 
 			targetSource := gittagIdentifier
-			targetComment := ""
 			if p.digest {
-				targetComment = digestComment(repo.RevComment)
 				targetSource = fmt.Sprintf("%s_digest", targetSource)
 			}
 			params := struct {
@@ -127,7 +122,6 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 				TargetName                 string
 				TargetEngine               string
 				TargetKey                  string
-				TargetComment              string
 				File                       string
 				ScmID                      string
 				Digest                     bool
@@ -146,7 +140,6 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 				TargetName:                 fmt.Sprintf("deps(precommit): bump %q repo version to {{ source %q }}", repo.Repo, targetSource),
 				TargetKey:                  fmt.Sprintf("$.repos[?(@.repo == '%s')].rev", repo.Repo),
 				TargetEngine:               yaml.EngineYamlPath,
-				TargetComment:              targetComment,
 				File:                       relativeFoundFile,
 				ScmID:                      p.scmID,
 				Digest:                     p.digest,
@@ -165,17 +158,4 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 	log.Printf("%v manifests identified", len(manifests))
 
 	return manifests, nil
-}
-
-// digestComment returns the rev line comment to write alongside a pinned digest.
-func digestComment(revComment string) string {
-	tagSource := fmt.Sprintf("{{ source %q }}", gittagIdentifier)
-	comment := "frozen: " + tagSource
-	// The manifest is rendered as a template, so stray delimiters would break it.
-	hasDelimiters := strings.Contains(revComment, "{{") || strings.Contains(revComment, "}}")
-	if version := extractVersionFromComment(revComment); version != "" && !hasDelimiters {
-		comment = strings.Replace(revComment, version, tagSource, 1)
-	}
-	// Rendered inside a single-quoted YAML string.
-	return strings.ReplaceAll(comment, "'", "''")
 }

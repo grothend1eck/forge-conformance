@@ -1,7 +1,6 @@
 package gomodule
 
 import (
-	"errors"
 	"io"
 	"net/url"
 	"strings"
@@ -9,8 +8,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
+	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
 	"golang.org/x/net/html"
 )
 
@@ -21,27 +19,25 @@ func (g *GoModule) Changelog(from, to string) *result.Changelogs {
 
 }
 
-// DetectChangelogSource finds the release notes of a Go module on the forge
-// hosting it, such as GitHub, GitLab or a known Gitea compatible host like
-// Codeberg. A module path that doesn't name its repository, such as a vanity
-// import path, is resolved with a go-get lookup first.
+// DetectChangelogSource tries to identify based on the Goland module
+// where the changelog is located. At the moment it only supports
+// GitHub repositories both direct and from a proxy.
 func DetectChangelogSource(module, from, to string, depth int) *result.Changelogs {
 
 	if module == "" {
 		return nil
 	}
 
-	// The module path names the repository on forges like GitHub, while on others,
-	// such as GitLab with its nested groups, only the go-get lookup below tells.
+	if strings.HasPrefix(module, "github.com/") {
+		return getChangelogFromGitHub(module, from, to)
+	}
+
 	if depth == 0 {
-		if releases, handled := forge.SearchModulePath(module, from, to); handled {
-			return releases
-		}
 		return getChangelogFromProxy(module, from, to)
 	}
 
-	// The go-get lookup returned the repository URL.
-	return forge.Search(module, from, to)
+	return nil
+
 }
 
 func getChangelogFromProxy(module, from, to string) *result.Changelogs {
@@ -90,6 +86,27 @@ func getChangelogFromProxy(module, from, to string) *result.Changelogs {
 	return nil
 }
 
+// getChangelogFromGitHub retrieves the releases notes from a GitHub repository
+func getChangelogFromGitHub(module, from, to string) *result.Changelogs {
+	parsedModule := strings.Split(module, "/")
+
+	if len(parsedModule) < 3 {
+		return nil
+	}
+
+	changelog := githubChangelog.Changelog{
+		Owner:      parsedModule[1],
+		Repository: parsedModule[2],
+	}
+
+	releases, err := changelog.Search(from, to)
+	if err != nil {
+		log.Debugf("ignored error, searching releases: %s", err)
+	}
+
+	return &releases
+}
+
 // getGitRepositoryURL parse a HTML content and return the golang module source git repository URL
 // if it exists.
 // https://go.dev/ref/mod#vcs-find
@@ -121,9 +138,7 @@ func getGitRepositoryURL(htmlContent string) string {
 				// We only support git repositories
 				urls := strings.Split(content, " git ")
 
-				// Only git repositories have a second part. Other VCS kinds, such as
-				// "mod" or "hg", have none and are ignored.
-				if len(urls) > 1 {
+				if len(urls) > 0 {
 					result = urls[1]
 				}
 
@@ -141,8 +156,7 @@ func getGitRepositoryURL(htmlContent string) string {
 
 	URL, err := url.Parse(result)
 	if err != nil {
-		// url.Parse errors repeat the raw URL, so only their cause is logged.
-		log.Debugf("failed parsing module %q: %s", redact.URL(result), errors.Unwrap(err))
+		log.Debugf("failed parsing module %q: %s", result, err)
 		return ""
 	}
 

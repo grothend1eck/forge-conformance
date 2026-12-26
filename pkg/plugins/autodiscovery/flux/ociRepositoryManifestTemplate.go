@@ -1,34 +1,6 @@
 package flux
 
 const (
-	// ociRepositoryManifestTemplateMirrorCondition checks that the mirror serves the version
-	// the targets are about to write, when the artifact is looked up upstream.
-	ociRepositoryManifestTemplateMirrorCondition string = `{{- if or .MirrorCondition (not .CurrentTagAge.IsZero) }}
-conditions:
-{{- if .MirrorCondition }}
-  oci-mirror:
-    name: 'check OCI artifact "{{ .OCIName }}:{{ .MirrorConditionPrefix }}{{ "{{" }} source "{{ .MirrorConditionSourceID }}" {{ "}}" }}" is available on the mirror'
-    kind: 'dockerimage'
-    sourceid: '{{ .MirrorConditionSourceID }}'
-    spec:
-      image: '{{ .OCIName }}'
-      {{- if .MirrorUsername }}
-      username: '{{ .MirrorUsername }}'
-      {{- end }}
-      {{- if .MirrorPassword }}
-      password: '{{ .MirrorPassword }}'
-      {{- end }}
-      {{- if .MirrorToken }}
-      token: '{{ .MirrorToken }}'
-      {{- end }}
-    {{- if .MirrorConditionPrefix }}
-    transformers:
-      - addprefix: '{{ .MirrorConditionPrefix }}'
-    {{- end }}
-{{- end }}
-{{- template "currenttagage" .CurrentTagAge }}
-{{- end }}
-`
 	// ociRepositoryManifestTemplateLatest is the Go template used to generate Flux manifests for ocirepository resources without digest
 	ociRepositoryManifestTemplateLatest string = `name: 'deps(flux): bump ociRepository "{{ .OCIName }}"'
 {{- if .ActionID }}
@@ -38,11 +10,10 @@ actions:
 {{- end }}
 sources:
   oci:
-    name: 'Get latest "{{ .SourceOCIName }}" OCI artifact tag'
+    name: 'Get latest "{{ .OCIName }}" OCI artifact tag'
     kind: 'dockerimage'
     spec:
-{{- template "age" .SourceAge }}
-      image: '{{ .SourceOCIName }}'
+      image: '{{ .OCIName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -59,7 +30,7 @@ sources:
       {{- if .RegistryToken }}
       token: '{{ .RegistryToken }}'
       {{- end }}
-` + ociRepositoryManifestTemplateMirrorCondition + `targets:
+targets:
   oci:
     name: 'deps(flux): bump OCI repository "{{ .OCIName }}"'
     kind: 'yaml'
@@ -81,11 +52,10 @@ actions:
 {{- end }}
 sources:
   oci:
-    name: 'Get latest "{{ .SourceOCIName }}" OCI artifact tag'
+    name: 'Get latest "{{ .OCIName }}" OCI artifact tag'
     kind: 'dockerimage'
     spec:
-{{- template "age" .SourceAge }}
-      image: '{{ .SourceOCIName }}'
+      image: '{{ .OCIName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -103,10 +73,10 @@ sources:
       token: '{{ .RegistryToken }}'
       {{- end }}
   oci-digest:
-    name: 'Get latest "{{ .SourceOCIName }}" OCI artifact digest'
+    name: 'Get latest "{{ .OCIName }}" OCI artifact digest'
     kind: 'dockerdigest'
     spec:
-      image: '{{ .SourceOCIName }}'
+      image: '{{ .OCIName }}'
       tag: '{{ "{{" }} source "oci" {{ "}}" }}'
       hidetag: true
       {{- if .RegistryUsername }}
@@ -122,7 +92,7 @@ sources:
       - trimprefix: '@'
     dependson:
       - 'oci'
-` + ociRepositoryManifestTemplateMirrorCondition + `targets:
+targets:
   oci-tag:
     name: 'deps(flux): bump OCI repository "{{ .OCIName }}" tag'
     kind: 'yaml'
@@ -155,10 +125,10 @@ actions:
 {{- end }}
 sources:
   oci-digest:
-    name: 'Get latest "{{ .SourceOCIName }}" OCI artifact digest'
+    name: 'Get latest "{{ .OCIName }}" OCI artifact digest'
     kind: 'dockerdigest'
     spec:
-      image: '{{ .SourceOCIName }}'
+      image: '{{ .OCIName }}'
       tag: '{{ .OCIVersion }}'
       hidetag: true
       {{- if .RegistryUsername }}
@@ -172,7 +142,7 @@ sources:
       {{- end }}
     transformers:
       - trimprefix: '@'
-` + ociRepositoryManifestTemplateMirrorCondition + `targets:
+targets:
   oci-digest:
     name: 'deps(flux): bump OCI repository "{{ .OCIName }}" digest'
     kind: 'yaml'

@@ -71,17 +71,17 @@ func (gr *GitHubRelease) Source(ctx context.Context, pathResolver pathresolver.R
 
 	value := gr.foundVersion.GetVersion()
 
-	if gr.spec.Key == KeyTagHash || gr.spec.Key == KeyTitle {
+	if gr.spec.Key == KeyTagHash {
 		for _, release := range releaseRefs {
-			if release.TagName != value {
-				continue
-			}
-			if gr.spec.Key == KeyTitle {
-				value = release.Name
-			} else {
+			if release.TagName == value {
 				value = release.TagCommit.Oid
 			}
-			break
+		}
+	}
+
+	if gr.spec.Key == KeyTitle {
+		for _, release := range releaseRefs {
+			value = release.Name
 		}
 	}
 
