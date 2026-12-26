@@ -79,8 +79,6 @@ type Action struct {
 	Scm     *scm.Scm
 	Handler ActionHandler
 	Report  reports.Action
-	// TitleTemplate holds the title before the pipeline renders it.
-	TitleTemplate string
 	/*
 		Published is set to true when the action has been created or updated during the
 		current Updatecli execution.
@@ -151,10 +149,9 @@ func (c *Config) Validate() (err error) {
 // New returns a new Action based on an action config and an scm
 func New(config *Config, sourceControlManager *scm.Scm) (Action, error) {
 	newAction := Action{
-		Title:         config.Title,
-		TitleTemplate: config.Title,
-		Config:        *config,
-		Scm:           sourceControlManager,
+		Title:  config.Title,
+		Config: *config,
+		Scm:    sourceControlManager,
 	}
 
 	err := newAction.generateActionHandler()
@@ -177,9 +174,6 @@ func (a *Action) Update() error {
 }
 
 func (a *Action) generateActionHandler() error {
-	// A local checkout hides the scm kind each action needs.
-	scmHandler := scm.Unwrap(a.Scm.Handler)
-
 	// Don't forget to update the JSONSchema() method when adding/updating/removing a case
 	switch a.Config.Kind {
 	case azureDevopsPullRequestIdentifier:
@@ -189,7 +183,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := scmHandler.(*azuredevopsscm.AzureDevOps)
+		ge, ok := a.Scm.Handler.(*azuredevopsscm.AzureDevOps)
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'azuredevops'")
 		}
@@ -208,7 +202,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := scmHandler.(*bitbucketscm.Bitbucket)
+		ge, ok := a.Scm.Handler.(*bitbucketscm.Bitbucket)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'bitbucket'")
@@ -228,7 +222,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := scmHandler.(*giteascm.Gitea)
+		ge, ok := a.Scm.Handler.(*giteascm.Gitea)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'gitea'")
@@ -248,7 +242,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := scmHandler.(*gitlabscm.Gitlab)
+		ge, ok := a.Scm.Handler.(*gitlabscm.Gitlab)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'gitlab'")
@@ -275,7 +269,7 @@ func (a *Action) generateActionHandler() error {
 			return err
 		}
 
-		gh, ok := scmHandler.(*github.Github)
+		gh, ok := a.Scm.Handler.(*github.Github)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'github'")
@@ -295,7 +289,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := scmHandler.(*stashscm.Stash)
+		ge, ok := a.Scm.Handler.(*stashscm.Stash)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'stash'")

@@ -176,15 +176,12 @@ func (t *Template) readFile(filename string, values *map[string]interface{}, enc
 
 	// I am struggling to find a way to mock the file system for the unit test
 	// when file is not in the current directory
-	// So I am using a condition to make sure that the unit test work.
-	// The directory filesystem is kept local so a file read from another
-	// directory doesn't change where the next bare filename is looked up.
-	fsys := t.fs
+	// So I am using a condition to make sure that the unit test work
 	if filename != baseFilename {
-		fsys = os.DirFS(filepath.Dir(filename))
+		t.fs = os.DirFS(filepath.Dir(filename))
 	}
 
-	v, err := fsys.Open(baseFilename)
+	v, err := t.fs.Open((baseFilename))
 	if err != nil {
 		return err
 	}

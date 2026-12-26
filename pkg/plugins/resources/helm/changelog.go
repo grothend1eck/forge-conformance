@@ -12,8 +12,7 @@ import (
 	"github.com/Masterminds/semver/v3"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
+	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -51,13 +50,6 @@ URL:
 
 // Changelog returns a rendered template with this chart version information
 func (c Chart) Changelog(from, to string) *result.Changelogs {
-	// An OCI registry hosts no repository index, so the chart information the changelog
-	// is built from can't be retrieved for a chart it hosts
-	if strings.HasPrefix(c.spec.URL, "oci://") {
-		log.Debugf("no changelog for the OCI Helm chart %q", c.spec.Name)
-		return nil
-	}
-
 	// TODO: propagate ctx when Changelog interface gains context.Context
 	index, err := c.GetRepoIndexFromURL(context.TODO())
 
@@ -82,7 +74,7 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 
 	log.Debugf("no changelog found in %s annotation for versions between %s and %s", artifactHubChangesAnnotation, from, to)
 
-	changelogs = c.getChangelogsFromForgeReleases(index, from, to)
+	changelogs = c.getChangelogsFromGithubReleases(index, from, to)
 	if len(changelogs) > 0 {
 		return &changelogs
 	}
@@ -124,7 +116,7 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 	}
 }
 
-func (c Chart) getChangelogsFromForgeReleases(index repo.IndexFile, from string, to string) result.Changelogs {
+func (c Chart) getChangelogsFromGithubReleases(index repo.IndexFile, from string, to string) result.Changelogs {
 
 	chartVersion, err := index.Get(c.spec.Name, from)
 	if err != nil {
@@ -157,24 +149,41 @@ func (c Chart) getChangelogsFromForgeReleases(index repo.IndexFile, from string,
 	}
 
 	chartSourceLink := links[linkIndex].URL
-	log.Debugf("chart source link: %s", redact.URL(chartSourceLink))
-
-	fromLongVersion := c.getLongVersion(from)
-	releases := forge.Search(chartSourceLink, fromLongVersion, c.getLongVersion(to))
-	if releases == nil {
-		log.Debugf("no forge releases found for chart source link: %s", redact.URL(chartSourceLink))
+	log.Debugf("chart source link: %s", chartSourceLink)
+	if !strings.HasPrefix(chartSourceLink, "https://github.com/") {
+		log.Debugf("chart source link is not a github link: %s", chartSourceLink)
 		return nil
 	}
 
-	return c.excludeOtherReleases(*releases, fromLongVersion)
+	changelog := c.getChangelogFromGitHub(chartSourceLink, from, to)
+	return changelog
 }
 
-// excludeOtherReleases drops the release of the current version and the
-// releases of other charts that share the repository.
-func (c Chart) excludeOtherReleases(releases result.Changelogs, fromLongVersion string) result.Changelogs {
-	return slices.DeleteFunc(releases, func(ch result.Changelog) bool {
+func (c Chart) getChangelogFromGitHub(chartSourceLink, from, to string) result.Changelogs {
+	parsedRepo := strings.Split(strings.TrimPrefix(chartSourceLink, "https://github.com/"), "/")
+	if len(parsedRepo) < 2 {
+		log.Debugf("invalid chart source link: %s", chartSourceLink)
+		return nil
+	}
+
+	changelog := githubChangelog.Changelog{
+		Owner:      parsedRepo[0],
+		Repository: parsedRepo[1],
+	}
+
+	fromLongVersion := c.getLongVersion(from)
+	toLongVersion := c.getLongVersion(to)
+	releases, err := changelog.Search(fromLongVersion, toLongVersion)
+	if err != nil {
+		log.Debugf("failed to search github releases: %s", err)
+	}
+
+	// exclude fromVersion from releases and exclude releases of other charts
+	releases = slices.DeleteFunc(releases, func(ch result.Changelog) bool {
 		return !strings.HasPrefix(ch.Title, c.spec.Name) || ch.Title == fromLongVersion
 	})
+
+	return releases
 }
 
 func (c Chart) getLongVersion(version string) string {

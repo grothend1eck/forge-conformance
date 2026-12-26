@@ -25,22 +25,6 @@ type Info struct {
 // versions fetch all stable Golang version
 func (l *Language) versions(ctx context.Context) (versions []string, err error) {
 
-	versions, err = l.stableVersions(ctx)
-	if err != nil {
-		return []string{}, err
-	}
-
-	l.Version, err = l.versionFilter.Search(versions)
-	if err != nil {
-		return nil, err
-	}
-
-	return versions, nil
-}
-
-// stableVersions returns all stable Golang versions published on go.dev
-func (l *Language) stableVersions(ctx context.Context) (versions []string, err error) {
-
 	req, err := http.NewRequestWithContext(ctx, "GET", "https://go.dev/dl/?mode=json&include=all", nil)
 	if err != nil {
 		log.Errorf("something went wrong while getting go version data %q\n", err)
@@ -86,6 +70,11 @@ func (l *Language) stableVersions(ctx context.Context) (versions []string, err e
 	}
 
 	sort.Strings(versions)
+	l.Version, err = l.versionFilter.Search(versions)
+	if err != nil {
+		return nil, err
+	}
 
 	return versions, nil
+
 }

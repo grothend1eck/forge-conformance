@@ -133,7 +133,7 @@ func TestTypedScmSpecResolvesOnceAcrossInitAndUpdate(t *testing.T) {
 
 			p := Pipeline{ID: "pipeline-id", Config: manifest, SCMs: map[string]scm.Scm{}}
 
-			initScm, err := newScm(manifest.Spec.SCMs["default"], baseDir, "pipeline-id", nil)
+			initScm, err := newScm(manifest.Spec.SCMs["default"], baseDir, "pipeline-id")
 			require.NoError(t, err)
 
 			require.NoError(t, p.Update())

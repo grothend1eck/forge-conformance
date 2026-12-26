@@ -3,10 +3,12 @@ package npm
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
+	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
 )
 
 // Changelog returns the link to the found npm package version's deprecated info
@@ -22,8 +24,36 @@ func (n Npm) Changelog(from, to string) *result.Changelogs {
 	}
 
 	if n.data.Repository.Type == "git" && n.data.Repository.URL != "" {
-		if releases := forge.Search(n.data.Repository.URL, from, to); releases != nil {
-			return releases
+		if strings.HasPrefix(n.data.Repository.URL, "git+https://github.com/") {
+			url := strings.TrimPrefix(n.data.Repository.URL, "git+")
+			url = strings.TrimPrefix(url, "https://")
+			url = strings.TrimPrefix(url, "ssh://")
+			url = strings.TrimSuffix(url, ".git")
+			if strings.HasPrefix(url, "git@github.com:") {
+				url = strings.ReplaceAll(url, "git@github.com:", "github.com/")
+			}
+			if releases := GetChangelogFromGitHub(url, from, to); releases != nil {
+				return releases
+			}
+
+			// Version on npm registry drops the v prefix but sometimes version on GitHub
+			// contains it so we try to fetch the changelog with and without the v prefix
+			vfrom := from
+			vto := to
+			if !strings.HasPrefix(vfrom, "v") && vfrom != "" {
+				vfrom = "v" + vfrom
+			}
+
+			if !strings.HasPrefix(vto, "v") && vto != "" {
+				vto = "v" + vto
+			}
+
+			if vfrom != from || vto != to {
+				if releases := GetChangelogFromGitHub(url, vfrom, vto); releases != nil {
+					return releases
+				}
+			}
+
 		}
 	}
 
@@ -39,18 +69,23 @@ func filterVersions(versions []string, from, to string) []string {
 	}
 
 	foundFrom := false
+	foundTo := false
 
 	filteredVersions := []string{}
 
 	for _, version := range versions {
-		if to != "" && version == to {
-			filteredVersions = append(filteredVersions, version)
-			break
+		if from != "" {
+			if version == from {
+				foundFrom = true
+			}
 		}
 
-		if from != "" && version == from {
-			foundFrom = true
-			continue
+		if to != "" {
+			if version == to {
+				foundTo = true
+				filteredVersions = append(filteredVersions, version)
+				break
+			}
 		}
 
 		if foundFrom {
@@ -62,7 +97,43 @@ func filterVersions(versions []string, from, to string) []string {
 		return nil
 	}
 
+	if from != "" && !foundTo {
+		return filteredVersions
+	}
+
 	return filteredVersions
+
+}
+
+// GetChangelogFromGitHub returns the changelog from a GitHub repository
+func GetChangelogFromGitHub(url, from, to string) *result.Changelogs {
+
+	parsedModule := strings.Split(url, "/")
+
+	if len(parsedModule) < 3 {
+		return nil
+	}
+
+	if parsedModule[0] != githubHost {
+		return nil
+	}
+
+	changelog := githubChangelog.Changelog{
+		Owner:      parsedModule[1],
+		Repository: parsedModule[2],
+	}
+
+	releases, err := changelog.Search(from, to)
+	if err != nil {
+		log.Debugf("ignored error, searching releases: %s", err)
+	}
+
+	if len(releases) == 0 {
+		return nil
+	}
+
+	return &releases
+
 }
 
 func GetChangelogFromNPMRegistry(data *Data, from, to string) *result.Changelogs {
