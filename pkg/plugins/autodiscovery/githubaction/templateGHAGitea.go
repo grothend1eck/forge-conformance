@@ -4,7 +4,11 @@ const (
 	// workflowManifestGiteaTemplate is the Go template used to generate Gitea action workflow manifests.
 	// It relies on the blocks defined in workflowManifestActionPartials.
 	workflowManifestGiteaTemplate string = `name: 'deps: bump {{ .ActionName }} Gitea workflow'
-{{- template "action" . }}
+{{- if .ActionID }}
+actions:
+  {{ .ActionID }}:
+    title: 'deps: update {{ .ActionName }} to {{ "{{" }} source "release" {{ "}}" }}'
+{{ end }}
 
 sources:
   release:

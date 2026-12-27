@@ -2,7 +2,6 @@ package mergerequest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -10,7 +9,13 @@ import (
 	gitlabapi "gitlab.com/gitlab-org/api/client-go"
 )
 
-func (g *Gitlab) findExistingMR(ctx context.Context) (*gitlabapi.BasicMergeRequest, error) {
+// findExistingMR queries a remote GitLab instance to know if a pullrequest already exists.
+func (g *Gitlab) findExistingMR() (mr *gitlabapi.BasicMergeRequest, err error) {
+	ctx := context.Background()
+	// Timeout api query after 30sec
+	ctx, cancelList := context.WithTimeout(ctx, gitlabRequestTimeout)
+	defer cancelList()
+
 	const perPage = 30
 	var page int64
 
@@ -38,10 +43,6 @@ func (g *Gitlab) findExistingMR(ctx context.Context) (*gitlabapi.BasicMergeReque
 		page = resp.NextPage
 
 		for _, mr := range mergeRequests {
-			// A contributor's fork can have the same branch name as our working branch.
-			if mr.SourceProjectID != mr.TargetProjectID {
-				continue
-			}
 			if mr.SourceBranch == g.SourceBranch &&
 				mr.TargetBranch == g.TargetBranch &&
 				mr.State == "opened" {
@@ -61,18 +62,94 @@ func (g *Gitlab) findExistingMR(ctx context.Context) (*gitlabapi.BasicMergeReque
 	return nil, nil
 }
 
-func (g *Gitlab) remoteBranchesExist(ctx context.Context) (bool, error) {
-	for _, name := range []string{g.SourceBranch, g.TargetBranch} {
-		_, _, err := g.client.Branches.GetBranch(g.getPID(), name, gitlabapi.WithContext(ctx))
-		if errors.Is(err, gitlabapi.ErrNotFound) {
-			log.Debugf("Branch %q not found on remote repository %s", name, g.getPID())
-			return false, nil
-		}
-		if err != nil {
-			return false, fmt.Errorf("get branch %q: %w", name, err)
-		}
+// isRemoteBranchesExist queries a remote GitLab instance to know if both the pull-request source branch and the target branch exist.
+func (g *Gitlab) isRemoteBranchesExist() (bool, error) {
+
+	var sourceBranch string
+	var targetBranch string
+	var owner string
+	var repository string
+
+	if g.scm != nil {
+		_, sourceBranch, targetBranch = g.scm.GetBranches()
+		owner = g.scm.Spec.Owner
+		repository = g.scm.Spec.Repository
 	}
-	return true, nil
+
+	if len(g.spec.SourceBranch) > 0 {
+		sourceBranch = g.spec.SourceBranch
+	}
+
+	if len(g.spec.TargetBranch) > 0 {
+		targetBranch = g.spec.TargetBranch
+	}
+
+	if len(g.spec.Owner) > 0 {
+		owner = g.spec.Owner
+	}
+
+	if len(g.spec.Repository) > 0 {
+		repository = g.spec.Repository
+	}
+
+	// Timeout api query after 30sec
+	ctx := context.Background()
+
+	foundRemoteSourceBranch := false
+	foundRemoteTargetBranch := false
+	var page int64
+	const perPage = 30
+	for {
+		ctx, cancel := context.WithTimeout(ctx, gitlabRequestTimeout)
+		defer cancel()
+		remoteBranches, resp, err := g.client.Branches.ListBranches(
+			g.getPID(),
+			&gitlabapi.ListBranchesOptions{
+				ListOptions: gitlabapi.ListOptions{
+					Page:    page,
+					PerPage: perPage,
+				},
+			},
+			gitlabapi.WithContext(ctx),
+		)
+
+		if err != nil {
+			return false, fmt.Errorf("list branches failed with status code: %w", err)
+		}
+
+		for _, remoteBranch := range remoteBranches {
+			if remoteBranch.Name == sourceBranch {
+				foundRemoteSourceBranch = true
+			}
+			if remoteBranch.Name == targetBranch {
+				foundRemoteTargetBranch = true
+			}
+
+			if foundRemoteSourceBranch && foundRemoteTargetBranch {
+				return true, nil
+			}
+		}
+		if page >= resp.TotalPages {
+			break
+		}
+		page++
+	}
+
+	if !foundRemoteSourceBranch {
+		log.Debugf("Branch %q not found on remote repository %s/%s",
+			sourceBranch,
+			owner,
+			repository)
+	}
+
+	if !foundRemoteTargetBranch {
+		log.Debugf("Branch %q not found on remote repository %s/%s",
+			targetBranch,
+			owner,
+			repository)
+	}
+
+	return false, nil
 }
 
 // inheritFromScm retrieve missing GitLab settings from the GitLab scm object.

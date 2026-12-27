@@ -3,8 +3,6 @@ package awsami
 import (
 	"context"
 
-	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -50,7 +48,7 @@ var (
 		{
 			ami: AMI{
 				Spec: Spec{
-					Spec: client.Spec{Region: "eu-west-1"},
+					Region: "eu-west-1",
 					Filters: Filters{
 						{
 							Name:   "name",
@@ -91,7 +89,7 @@ var (
 		{
 			ami: AMI{
 				Spec: Spec{
-					Spec: client.Spec{Region: "eu-west-1"},
+					Region: "eu-west-1",
 					Filters: Filters{
 						{
 							Name:   "name",

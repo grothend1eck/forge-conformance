@@ -14,14 +14,13 @@ sources:
     name: '{{ .SourceName }}'
     kind: 'cargopackage'
     spec:
-      package: '{{ .CrateName }}'
+      package: '{{ .DependencyName }}'
       versionfilter:
         kind: '{{ .SourceVersionFilterKind }}'
         pattern: '{{ .SourceVersionFilterPattern }}'
         {{- if or (eq .SourceVersionFilterKind "regex/semver") (eq .SourceVersionFilterKind "regex/time") }}
         regex: '{{ .SourceVersionFilterRegex }}'
         {{- end }}
-{{- template "age" .SourceAge }}
 {{- if .WithRegistry }}
       registry:
         url: '{{ .RegistryURL }}'
@@ -64,9 +63,9 @@ targets:
         if [ "$DRY_RUN" = "true" ]; then
           ARGS="--dry-run"
         fi
-        cargo upgrade $ARGS --manifest-path {{ .CargoFile }} --package {{ .CrateName }}@{{"{{"}} source "{{ .SourceID }}" {{"}}"}}
+        cargo upgrade $ARGS --manifest-path {{ .CargoFile }} --package {{ .DependencyName }}@{{"{{"}} source "{{ .SourceID }}" {{"}}"}}
 {{- if .CargoLockFile }}
-        cargo update $ARGS --manifest-path {{ .CargoFile }} {{ .CrateName }}@{{"{{"}} source "{{ .SourceID }}" {{"}}"}} --precise {{"{{"}} source "{{ .SourceID }}" {{"}}"}}
+        cargo update $ARGS --manifest-path {{ .CargoFile }} {{ .DependencyName }}@{{"{{"}} source "{{ .SourceID }}" {{"}}"}} --precise {{"{{"}} source "{{ .SourceID }}" {{"}}"}}
 {{- end }}
       changedif:
         kind: file/checksum
@@ -99,7 +98,7 @@ targets:
         if [ "$DRY_RUN" = "true" ]; then
           ARGS="--dry-run"
         fi
-        cargo update $ARGS --manifest-path {{ .CargoFile }} {{ .CrateName }}@{{"{{"}} source "{{ .SourceID }}" {{"}}"}} --precise {{"{{"}} source "{{ .SourceID }}" {{"}}"}}
+        cargo update $ARGS --manifest-path {{ .CargoFile }} {{ .DependencyName }}@{{"{{"}} source "{{ .SourceID }}" {{"}}"}} --precise {{"{{"}} source "{{ .SourceID }}" {{"}}"}}
       changedif:
         kind: file/checksum
         spec:

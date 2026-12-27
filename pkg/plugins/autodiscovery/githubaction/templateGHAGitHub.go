@@ -4,7 +4,11 @@ const (
 	// workflowManifestGitHubTemplate is the Go template used to generate GitHub action workflow manifests.
 	// It relies on the blocks defined in workflowManifestActionPartials.
 	workflowManifestGitHubTemplate string = `name: 'deps: bump {{ .ActionName }} GitHub workflow'
-{{- template "action" . }}
+{{- if .ActionID }}
+actions:
+  {{ .ActionID }}:
+    title: 'deps: update {{ .ActionName }} to {{ "{{" }} source "release" {{ "}}" }}'
+{{ end }}
 
 sources:
   release:

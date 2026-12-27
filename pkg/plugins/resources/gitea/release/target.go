@@ -30,18 +30,35 @@ func (g Gitea) Target(ctx context.Context, source string, scm scm.ScmHandler, pa
 		g.spec.Commitish = "main"
 	}
 
-	releases, err := g.listReleases(ctx)
-	if err != nil {
-		return err
-	}
+	// Ensure that a release doesn't exist yet
 
-	for _, r := range releases {
-		if r.Tag == g.spec.Tag {
-			resultTarget.Result = result.SUCCESS
-			resultTarget.Information = g.spec.Tag
-			resultTarget.Description = fmt.Sprintf("Release Tag %q already exist", g.spec.Tag)
-			return nil
+	// Timeout api query after 30 second
+	ctx, cancelListQuery := context.WithTimeout(ctx, 30*time.Second)
+	defer cancelListQuery()
+
+	repo := strings.Join([]string{g.spec.Owner, g.spec.Repository}, "/")
+	opts := goscm.ReleaseListOptions{
+		Page:   1,
+		Size:   30,
+		Open:   true,
+		Closed: true,
+	}
+	// Listing also finds drafts and avoids putting tag names in the URL path.
+	for opts.Page != 0 {
+		releases, resp, err := g.client.Releases.List(ctx, repo, opts)
+		if err != nil {
+			return fmt.Errorf("list Gitea releases on page %d: %w", opts.Page, err)
 		}
+
+		for _, r := range releases {
+			if r.Tag == g.spec.Tag {
+				resultTarget.Result = result.SUCCESS
+				resultTarget.Information = g.spec.Tag
+				resultTarget.Description = fmt.Sprintf("Release Tag %q already exist", g.spec.Tag)
+				return nil
+			}
+		}
+		opts.Page = resp.Page.Next
 	}
 
 	resultTarget.Result = result.ATTENTION
@@ -56,12 +73,16 @@ func (g Gitea) Target(ctx context.Context, source string, scm scm.ScmHandler, pa
 		return fmt.Errorf("wrong configuration, missing parameter %q", "token")
 	}
 
+	// Create a new release as it doesn't exist yet
+
+	ctx = context.Background()
+	// Timeout api query after 30 second
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	release, resp, err := g.client.Releases.Create(
 		ctx,
-		strings.Join([]string{g.spec.Owner, g.spec.Repository}, "/"),
+		repo,
 		&goscm.ReleaseInput{
 			Title:       g.spec.Title,
 			Description: g.spec.Description + "\n" + updatecliCredits,

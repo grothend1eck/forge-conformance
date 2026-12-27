@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclparse"
@@ -33,7 +32,12 @@ func searchTerragruntFiles(rootDir string) ([]string, error) {
 
 	log.Debugf("Looking for Terragrunt modules in %q", rootDir)
 
-	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
+	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
+			return err
+		}
+
 		fileName := d.Name()
 
 		if filepath.Ext(fileName) == HclExtension && d.Name() != terraformAutoDiscovery.TerraformLockFile {
@@ -72,11 +76,11 @@ func getTerragruntModule(filename string, allowNoVersion bool) (module *terragru
 				return nil, err
 			}
 			module, err = getModuleFromUrl(source, quotedSource, allowNoVersion)
-			if err != nil {
-				return nil, err
-			}
 			if hclContext != nil {
 				module.hclContext = hclContext
+			}
+			if err != nil {
+				return nil, err
 			}
 			return module, nil
 		}

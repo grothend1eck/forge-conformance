@@ -11,9 +11,9 @@ actions:
 sources:
   version:
     name: '{{ .SourceVersionName }}'
-    kind: 'updatecli/policy'
+    kind: 'dockerimage'
     spec:
-      name: '{{ .PolicyName }}'
+      image: '{{ .PolicyName }}'
       versionfilter:
         kind: '{{ .SourceVersionFilterKind }}'
         pattern: '{{ .SourceVersionFilterPattern }}'
@@ -22,13 +22,12 @@ sources:
 {{- end }}
   digest:
     name: '{{ .SourceDigestName }}'
-    kind: 'updatecli/policy'
+    kind: 'dockerdigest'
     dependson:
      - version
     spec:
-      name: '{{ .PolicyName }}'
-      version: '{{ .SourceDigestTag }}'
-      digest: true
+      image: '{{ .PolicyName }}'
+      tag: '{{ .SourceDigestTag }}'
 targets:
   compose:
     name: '{{ .TargetName }}'

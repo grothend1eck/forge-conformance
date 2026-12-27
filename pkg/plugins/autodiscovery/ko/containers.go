@@ -9,8 +9,6 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 var (
@@ -124,11 +122,7 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 		}
 	}
 
-	// New versions are looked up under the upstream name, while the target keeps
-	// the image name written in the file.
-	sourceImageName := k.spec.RegistryMappings.Resolve(imageName)
-
-	sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, k.spec.Auths)
+	sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, k.spec.Auths)
 	if sourceSpec == nil && !k.digest {
 		log.Infoln("No source spec detected")
 		return nil, nil
@@ -138,7 +132,6 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 	versionFilterPattern := k.versionFilter.Pattern
 	versionFilterRegex := k.versionFilter.Regex
 	tagFilter := "*"
-	var currentTagAge age.Spec
 
 	registryUsername := ""
 	registryPassword := ""
@@ -158,35 +151,27 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 	// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
 	if !k.spec.VersionFilter.IsZero() {
 		versionFilterKind = k.versionFilter.Kind
-		versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(k.spec.Age, k.versionFilter, imageTag, "*")
+		versionFilterPattern, err = k.versionFilter.GreaterThanPattern(imageTag)
 		versionFilterRegex = k.versionFilter.Regex
-	} else if k.spec.Age.MayDowngrade() {
-		versionFilterPattern = version.UnboundedPattern(imageTag)
+		if err != nil {
+			log.Debugf("building version filter pattern: %s", err)
+			versionFilterPattern = "*"
+		}
 	}
-
-	// A mirror may not serve a version found upstream yet, or may serve it under
-	// another digest, so the target only runs once the mirror has what it writes.
-	sourceId := imageName
-	mirrorCondition := sourceImageName != imageName
-	mirrorConditionSourceID := sourceId
-	if k.digest {
-		mirrorConditionSourceID = sourceId + "-digest"
-	}
-	mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, k.spec.Auths)
 
 	var tmpl *template.Template
 	if k.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if k.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
+		tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !k.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
+		tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -195,43 +180,36 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 		return nil, nil
 	}
 
+	sourceId := imageName
+
 	params := struct {
-		ActionID                string
-		ManifestName            string
-		ImageName               string
-		SourceImageName         string
-		ImageTag                string
-		SourceID                string
-		SourceName              string
-		SourceKind              string
-		SourceTagFilter         string
-		VersionFilterKind       string
-		VersionFilterPattern    string
-		SourceAge               age.Spec
-		VersionFilterRegex      string
-		RegistryUsername        string
-		RegistryPassword        string
-		RegistryToken           string
-		TargetID                string
-		TargetKey               string
-		TargetPrefix            string
-		TargetFile              string
-		TargetName              string
-		ScmID                   string
-		MirrorCondition         bool
-		MirrorConditionSourceID string
-		MirrorUsername          string
-		MirrorPassword          string
-		MirrorToken             string
-		CurrentTagAge           dockerimage.CurrentTagAgeCondition
+		ActionID             string
+		ManifestName         string
+		ImageName            string
+		ImageTag             string
+		SourceID             string
+		SourceName           string
+		SourceKind           string
+		SourceTagFilter      string
+		VersionFilterKind    string
+		VersionFilterPattern string
+		VersionFilterRegex   string
+		RegistryUsername     string
+		RegistryPassword     string
+		RegistryToken        string
+		TargetID             string
+		TargetKey            string
+		TargetPrefix         string
+		TargetFile           string
+		TargetName           string
+		ScmID                string
 	}{
 		ActionID:         k.actionID,
 		ManifestName:     fmt.Sprintf("deps: bump container image %q", imageName),
 		ImageName:        imageName,
-		SourceImageName:  sourceImageName,
 		ImageTag:         imageTag,
 		SourceID:         sourceId,
-		SourceName:       fmt.Sprintf("get latest container image tag for %q", sourceImageName),
+		SourceName:       fmt.Sprintf("get latest container image tag for %q", imageName),
 		SourceKind:       "dockerimage",
 		SourceTagFilter:  tagFilter,
 		TargetID:         imageName,
@@ -245,16 +223,8 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 
 		VersionFilterKind:    versionFilterKind,
 		VersionFilterPattern: versionFilterPattern,
-		SourceAge:            k.spec.Age.Spec,
 		VersionFilterRegex:   versionFilterRegex,
 		ScmID:                k.scmID,
-
-		MirrorCondition:         mirrorCondition,
-		MirrorConditionSourceID: mirrorConditionSourceID,
-		MirrorUsername:          mirrorCredential.Username,
-		MirrorPassword:          mirrorCredential.Password,
-		MirrorToken:             mirrorCredential.Token,
-		CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(sourceId+"-currenttagage", sourceSpec, imageTag, currentTagAge),
 	}
 
 	manifest := bytes.Buffer{}

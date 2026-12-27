@@ -22,35 +22,47 @@ type lockFileSupport struct {
 	npm  bool
 }
 
-// detectLockFileSupport reports which lock files to update and whether to skip
-// the package.json because a required command couldn't be run.
-func (m *packageManagers) detectLockFileSupport(dir string) (lockFileSupport, bool) {
-	var support lockFileSupport
+// detectLockFileSupport checks which package managers are available for lock file updates.
+// Returns the support config and whether to skip this package.json entirely.
+func detectLockFileSupport(dir string) (lockFileSupport, bool) {
+	// Returns config and whether to skip this package.json
+	support := lockFileSupport{
+		yarn: false,
+		pnpm: false,
+		npm:  false,
+	}
 
 	if isLockFileDetected(filepath.Join(dir, "yarn.lock")) {
-		if !m.isYarnInstalled() {
+		switch isYarnInstalled() {
+		case true:
+			support.yarn = true
+		case false:
 			log.Warning("skipping, Yarn lock file detected but Updatecli couldn't detect the yarn command to update it in case of a package.json update")
 			return support, true
 		}
-		support.yarn = true
 	}
 
+	// It doesn't make sense to update the package.json if Updatecli do not have access to the pnpm to update the lock file pnpm-lock.yaml.
 	if isLockFileDetected(filepath.Join(dir, "pnpm-lock.yaml")) {
-		if !m.isPnpmInstalled() {
+		switch isPnpmInstalled() {
+		case true:
+			support.pnpm = true
+		case false:
 			log.Warning("skipping, Pnpm lock file detected but Updatecli couldn't detect the pnpm command to update it in case of a package.json update")
 			return support, true
 		}
-		support.pnpm = true
 	}
 
+	// It doesn't make sense to update the package.json if Updatecli do not have access to the npm command to update package-lock.json
 	if isLockFileDetected(filepath.Join(dir, "package-lock.json")) {
-		if installed, _ := m.checkNpm(); !installed {
+		switch isNpmInstalled() {
+		case true:
+			support.npm = true
+		case false:
 			log.Warning("skipping, NPM lock file detected but Updatecli couldn't detect the npm command to update it in case of a package.json update")
 			return support, true
 		}
-		support.npm = true
 	}
-
 	return support, false
 }
 
@@ -107,16 +119,10 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 	}
 
 	foundFiles, err := searchPackageJsonFiles(searchFromDir)
+
 	if err != nil {
 		return nil, err
 	}
-
-	tmpl, err := template.New("manifest").Parse(age.ManifestTemplate + vulnerability.ManifestTemplate + manifestTemplate)
-	if err != nil {
-		return nil, err
-	}
-
-	var managers packageManagers
 
 	for _, foundFile := range foundFiles {
 
@@ -137,7 +143,7 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 
 		lockDir, lockFilePrefix := lockFileLocation(filepath.Dir(foundFile), locked)
 
-		lockSupport, skip := managers.detectLockFileSupport(lockDir)
+		lockSupport, skip := detectLockFileSupport(lockDir)
 		if skip {
 			continue
 		}
@@ -181,6 +187,8 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					dependencyName,
 					dependencyVersion)
 
+				exact := isExactVersion(dependencyVersion)
+
 				params := manifestTemplateParams{
 					ManifestName:    fmt.Sprintf("Bump %q package version", dependencyName),
 					SourceID:        npmIdentifier,
@@ -194,8 +202,14 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					// Therefor we must escape it for Dasel query to work
 					TargetKey:                fmt.Sprintf("%s.%s", dependencyType, strings.ReplaceAll(dependencyName, ".", `\.`)),
 					TargetPackageJsonEnabled: !lockSupport.yarn && !lockSupport.pnpm && !lockSupport.npm,
+					TargetYarnCleanupEnabled: lockSupport.yarn,
+					TargetPnpmCleanupEnabled: lockSupport.pnpm,
+					TargetNPMCleanupEnabled:  lockSupport.npm,
 					TargetWorkdir:            filepath.Dir(relativeFoundFile),
 					TargetLockFilePrefix:     lockFilePrefix,
+					TargetNPMCommand:         getTargetCommand(npmIdentifier, dependencyName, exact),
+					TargetYarnCommand:        getTargetCommand("yarn", dependencyName, exact),
+					TargetPnpmCommand:        getTargetCommand("pnpm", dependencyName, exact),
 					File:                     relativeFoundFile,
 					ScmID:                    n.scmID,
 				}
@@ -227,23 +241,13 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					params.SourceVersionFilterRegex = sourceVersionFilterRegex
 					params.SourceURL = n.url
 					params.SourceRegistryToken = n.registryToken
-					params.SourceAllowDeprecatedVersion = n.spec.AllowDeprecatedVersion
 					params.SourceAge = n.ageFilter.Spec
 				}
 
-				exact := isExactVersion(dependencyVersion)
-				if lockSupport.npm {
-					params.TargetNPMCommand = getTargetCommand(npmIdentifier, dependencyName, exact)
-				}
-				if lockSupport.yarn {
-					cmd := "yarn"
-					if _, supportsYarnLock := managers.checkNpm(); supportsYarnLock {
-						cmd = npmIdentifier
-					}
-					params.TargetYarnCommand = getTargetCommand(cmd, dependencyName, exact)
-				}
-				if lockSupport.pnpm {
-					params.TargetPnpmCommand = getTargetCommand("pnpm", dependencyName, exact)
+				tmpl, err := template.New("manifest").Parse(age.ManifestTemplate + vulnerability.ManifestTemplate + manifestTemplate)
+				if err != nil {
+					log.Debugln(err)
+					continue
 				}
 
 				manifest := bytes.Buffer{}
