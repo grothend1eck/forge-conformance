@@ -1,7 +1,4 @@
 
-GOVERSION=$(shell go version)
-export GOVERSION
-
 DOCKER_BUILDKIT=1
 export DOCKER_BUILDKIT
 
@@ -60,6 +57,16 @@ test: ## Execute the Golang's tests for updatecli
 
 test-short: ## Execute the Golang's tests for updatecli
 	go test ./... -short
+
+ACCEPTANCE_PACKAGES ?= ./acceptance/...
+
+.PHONY: acceptance-build
+acceptance-build:
+	CGO_ENABLED=0 go build -ldflags '-s -w -X github.com/updatecli/updatecli/pkg/core/version.Version=0.0.0-snapshot' -o bin/updatecli .
+
+.PHONY: test-acceptance
+test-acceptance: acceptance-build ## Run the acceptance tests with Docker
+	UPDATECLI_BIN="$(CURDIR)/bin/updatecli" go test -tags=acceptance -count=1 -parallel=4 -timeout=20m -v $(ACCEPTANCE_FLAGS) $(ACCEPTANCE_PACKAGES)
 
 .PHONY: test-e2e
 test-e2e: ## Execute updatecli end to end tests

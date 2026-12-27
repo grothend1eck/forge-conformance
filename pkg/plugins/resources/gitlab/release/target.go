@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -29,32 +30,24 @@ func (g Gitlab) Target(ctx context.Context, source string, scm scm.ScmHandler, p
 		g.spec.Commitish = "main"
 	}
 
-	// Ensure that a release doesn't exist yet
+	lookup, cancelLookup := context.WithTimeout(ctx, 30*time.Second)
+	defer cancelLookup()
 
-	// Timeout api query after 30 second
-	ctx, cancelListQuery := context.WithTimeout(ctx, 30*time.Second)
-	defer cancelListQuery()
-
-	listOpt := &gitlab.ListReleasesOptions{ListOptions: gitlab.ListOptions{Page: 1, PerPage: 30}}
-
-	releases, resp, err := g.client.Releases.ListReleases(
-		g.getPID(),
-		listOpt,
-		gitlab.WithContext(ctx),
-	)
-
-	if err != nil {
-		log.Debugf("GitLab Api Response:\nReturn Code: %q\nBody:\n%s", resp.Status, resp.Body)
+	_, _, err := g.client.Releases.GetRelease(g.getPID(), g.spec.Tag, gitlab.WithContext(lookup))
+	if err == nil {
+		resultTarget.Result = result.SUCCESS
+		resultTarget.Information = g.spec.Tag
+		resultTarget.Description = fmt.Sprintf("GitLab release tag %q already exists", g.spec.Tag)
+		return nil
+	}
+	if !errors.Is(err, gitlab.ErrNotFound) {
 		return err
 	}
 
-	for _, r := range releases {
-		if r.TagName == g.spec.Tag {
-			resultTarget.Result = result.SUCCESS
-			resultTarget.Information = g.spec.Tag
-			resultTarget.Description = fmt.Sprintf("GitLab release tag %q already exist", g.spec.Tag)
-			return nil
-		}
+	// GitLab also returns 404 for projects we cannot read.
+	opts := &gitlab.ListReleasesOptions{ListOptions: gitlab.ListOptions{PerPage: 1}}
+	if _, _, err := g.client.Releases.ListReleases(g.getPID(), opts, gitlab.WithContext(lookup)); err != nil {
+		return err
 	}
 
 	resultTarget.Result = result.ATTENTION
@@ -69,10 +62,6 @@ func (g Gitlab) Target(ctx context.Context, source string, scm scm.ScmHandler, p
 		return fmt.Errorf("wrong configuration, missing parameter %q", "token")
 	}
 
-	// Create a new release as it doesn't exist yet
-
-	ctx = context.Background()
-	// Timeout api query after 30 second
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -82,6 +71,7 @@ func (g Gitlab) Target(ctx context.Context, source string, scm scm.ScmHandler, p
 		Name:        &g.spec.Title,
 		Description: &desc,
 		TagName:     &g.spec.Tag,
+		Ref:         &g.spec.Commitish,
 	}
 
 	release, resp, err := g.client.Releases.CreateRelease(

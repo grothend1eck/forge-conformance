@@ -10,7 +10,10 @@ import (
 // CheckActionExist verifies if an existing GitLab merge request is already opened.
 func (g *Gitlab) CheckActionExist(ctx context.Context, report *reports.Action) error {
 
-	mr, err := g.findExistingMR()
+	ctx, cancel := context.WithTimeout(ctx, gitlabRequestTimeout)
+	defer cancel()
+
+	mr, err := g.findExistingMR(ctx)
 	if err != nil {
 		return err
 	}

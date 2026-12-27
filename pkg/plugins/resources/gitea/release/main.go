@@ -3,13 +3,12 @@ package release
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/drone/go-scm/scm"
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/gitea/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
@@ -61,6 +60,23 @@ type Spec struct {
 	//       pattern: "~1.2"
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "typefilter" defines which release types to retrieve before applying "versionfilter".
+	//
+	// compatible:
+	//   * source
+	//   * condition
+	//
+	// default:
+	//   * when unset, releases and prereleases are considered, but drafts are ignored.
+	//
+	// remark:
+	//   * when "release", "prerelease" and "draft" are all false, only stable releases are considered.
+	//
+	// example:
+	//   * typefilter:
+	//       release: true
+	//
+	TypeFilter *TypeFilter `yaml:",omitempty" json:",omitempty"`
 	// "age" defines the minimum and maximum age of a release to be considered valid.
 	//
 	// compatible:
@@ -140,6 +156,27 @@ type Spec struct {
 	Prerelease bool `yaml:",omitempty"`
 }
 
+// TypeFilter selects releases by their status on Gitea, independently of the tag name.
+type TypeFilter struct {
+	Release    bool `yaml:",omitempty"`
+	Prerelease bool `yaml:",omitempty"`
+	Draft      bool `yaml:",omitempty"`
+}
+
+func (f *TypeFilter) matches(release *scm.Release) bool {
+	if f == nil {
+		return !release.Draft
+	}
+	switch {
+	case release.Draft:
+		return f.Draft
+	case release.Prerelease:
+		return f.Prerelease
+	default:
+		return f.Release
+	}
+}
+
 const (
 	// #nosec g101
 	// updatecliCredits contains the message displayed at the end of a newly credit release
@@ -171,7 +208,7 @@ func New(spec interface{}) (*Gitea, error) {
 
 	err = mapstructure.Decode(spec, &s)
 	if err != nil {
-		return &Gitea{}, nil
+		return &Gitea{}, err
 	}
 
 	err = clientSpec.Validate()
@@ -203,6 +240,9 @@ func New(spec interface{}) (*Gitea, error) {
 		return &Gitea{}, err
 	}
 	s.VersionFilter = newFilter
+	if s.TypeFilter != nil && *s.TypeFilter == (TypeFilter{}) {
+		s.TypeFilter = &TypeFilter{Release: true}
+	}
 
 	g := Gitea{
 		spec:          s,
@@ -213,71 +253,43 @@ func New(spec interface{}) (*Gitea, error) {
 	return &g, nil
 }
 
-// SearchReleases retrieves the release tags from a remote gitea repository,
-// keeping only the ones published inside the provided age window.
+// SearchReleases retrieves the release tags matching the type filter and age window.
 func (g *Gitea) SearchReleases(ctx context.Context, releaseAge age.Spec) ([]string, error) {
 	results, _, err := g.searchReleases(ctx, releaseAge)
 	return results, err
 }
 
-// searchReleases returns both the release tags published inside the age window and every
-// published release tag, so that callers can tell a release still cooling down from a
-// version filter matching no release.
+// searchReleases returns the matching tags with and without the age filter so callers
+// can tell a release still cooling down from a version filter matching no release.
 func (g *Gitea) searchReleases(ctx context.Context, releaseAge age.Spec) ([]string, []string, error) {
-	results := []string{}
-	published := []string{}
-	for page := 1; page != 0; {
-		queryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		releases, resp, err := g.client.Releases.List(
-			queryCtx,
-			strings.Join([]string{g.spec.Owner, g.spec.Repository}, "/"),
-			scm.ReleaseListOptions{
-				Page:   page,
-				Size:   30,
-				Open:   true,
-				Closed: true,
-			},
-		)
-		cancel()
-
-		if err != nil {
-			return nil, nil, err
-		}
-
-		if resp.Status > 400 {
-			log.Debugf("Gitea Api Response:\n%+v", resp)
-		}
-
-		for _, release := range releases {
-			if release.Draft {
-				continue
-			}
-			published = append(published, release.Tag)
-			date := releaseDate(release)
-			if !releaseAge.Matches(date) {
-				log.Debugf("ignoring release %q, dated %s, as outside of the age window", release.Tag, date)
-				continue
-			}
-			results = append(results, release.Tag)
-		}
-		page = resp.Page.Next
+	releases, err := g.listReleases(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	// The API returns newest first across pages; the version filter expects
-	// oldest first. Reversing each page would give older pages priority.
-	slices.Reverse(results)
-	slices.Reverse(published)
+	results := []string{}
+	published := []string{}
+	// The API returns newest first. Reverse all pages together so version filters
+	// receive the oldest releases first.
+	for i := len(releases) - 1; i >= 0; i-- {
+		if !g.spec.TypeFilter.matches(releases[i]) {
+			continue
+		}
+		published = append(published, releases[i].Tag)
+		date := giteaChangelog.ReleaseDate(releases[i])
+		if !releaseAge.Matches(date) {
+			log.Debugf("ignoring release %q, dated %s, as outside of the age window", releases[i].Tag, date)
+			continue
+		}
+		results = append(results, releases[i].Tag)
+	}
+
 	return results, published, nil
 }
 
-// releaseDate returns the date at which a release became public.
-// Gitea leaves the publication date empty for releases created without one, so the
-// creation date is used as a fallback.
-func releaseDate(r *scm.Release) time.Time {
-	if !r.Published.IsZero() {
-		return r.Published
-	}
-	return r.Created
+// listReleases retrieves release metadata without applying source filters.
+func (g *Gitea) listReleases(ctx context.Context) ([]*scm.Release, error) {
+	return giteaChangelog.ListReleases(ctx, g.client, g.spec.Owner, g.spec.Repository)
 }
 
 func (s Spec) Validate() error {
@@ -328,6 +340,7 @@ func (g *Gitea) ReportConfig() interface{} {
 			URL: redact.URL(g.spec.URL),
 		},
 		VersionFilter: g.spec.VersionFilter,
+		TypeFilter:    g.spec.TypeFilter,
 		Age:           g.spec.Age,
 	}
 }
