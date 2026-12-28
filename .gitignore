@@ -30,6 +30,8 @@ e2e/test_results.yaml
 schema/*
 
 coverage.txt
+/fuzz-results/
+/fuzz-logs/
 
 manpages/*
 completions/*

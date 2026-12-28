@@ -107,3 +107,26 @@ func TestNew(t *testing.T) {
 	}
 
 }
+
+func TestUsesWorkingBranch(t *testing.T) {
+	scm := &gitlabscm.Gitlab{Spec: gitlabscm.Spec{
+		Spec:  gitlabclient.Spec{URL: "gitlab.example.com/team"},
+		Owner: "owner", Repository: "app", Branch: "bump", Directory: t.TempDir(),
+	}}
+	for _, tt := range []struct {
+		spec map[string]any
+		want bool
+	}{
+		{map[string]any{}, true},
+		{map[string]any{"targetbranch": "stable"}, true},
+		{map[string]any{"url": "https://gitlab.example.com/team/api/v4/"}, true},
+		{map[string]any{"url": "https://gitlab.example.com/other"}, false},
+		{map[string]any{"owner": "fork"}, false},
+		{map[string]any{"repository": "other"}, false},
+		{map[string]any{"sourcebranch": "other"}, false},
+	} {
+		g, err := New(tt.spec, scm)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, g.usesWorkingBranch(), "%+v", tt.spec)
+	}
+}
