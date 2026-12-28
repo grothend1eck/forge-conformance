@@ -1,0 +1,21 @@
+name: Acceptance environments
+on:
+  workflow_call:
+    secrets:
+      ACCEPTANCE_GITHUB_PRIVATE_KEY:
+        required: false
+permissions: {}
+jobs:
+  configuration:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment:
+      name: github-acceptance
+      deployment: false
+    steps:
+      - name: Validate environment configuration
+        env:
+          CONFIGURED: ${{ secrets.ACCEPTANCE_GITHUB_PRIVATE_KEY != '' }}
+        run: test "$CONFIGURED" = true
