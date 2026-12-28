@@ -26,6 +26,7 @@ catches up with what Updatecli just pushed.
 */
 type mockPullRequestClient struct {
 	queries              int
+	mutations            int
 	queryErr             error
 	pullRequestVariables map[string]interface{}
 
@@ -93,6 +94,7 @@ func (m *mockPullRequestClient) Query(ctx context.Context, q interface{}, variab
 }
 
 func (m *mockPullRequestClient) Mutate(ctx context.Context, mutation interface{}, input githubv4.Input, variables map[string]interface{}) error {
+	m.mutations++
 	return nil
 }
 
@@ -132,6 +134,19 @@ func newTestPullRequest(c client.Client, remotePullRequest PullRequestApi) PullR
 		},
 		remotePullRequest: remotePullRequest,
 	}
+}
+
+func TestMergeSkipsDraft(t *testing.T) {
+	c := &mockPullRequestClient{queryErr: errors.New("unexpected query for a draft")}
+	pr := newTestPullRequest(c, PullRequestApi{
+		ID: "draft", IsDraft: true, CreatedAt: time.Now().Add(-time.Hour).Format(time.RFC3339),
+	})
+	pr.spec.Merge.After = "1s"
+
+	require.NoError(t, pr.EnablePullRequestAutoMerge(t.Context(), 0))
+	require.NoError(t, pr.mergeAfterDuration())
+	assert.Zero(t, c.queries)
+	assert.Zero(t, c.mutations)
 }
 
 func TestCheckActionExist(t *testing.T) {

@@ -11,12 +11,14 @@ import (
 	"log"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
 
 const (
 	expectedCase = "expect"
+	deferred     = "deferred"
 	testPassed   = "pass"
 	root         = "github.com/updatecli/updatecli/acceptance/"
 )
@@ -74,7 +76,7 @@ func read(r io.Reader, verbose bool) (run, error) {
 				continue
 			}
 			parts := strings.Split(e.Value, "/")
-			hasCase := state == expectedCase
+			hasCase := state == expectedCase || state == deferred
 			if states[state] == "" || len(parts) < 2 || len(parts) > 3 || (len(parts) == 3) != hasCase {
 				return data, fmt.Errorf("invalid declaration: %s %s", e.Key, e.Value)
 			}
@@ -171,8 +173,18 @@ func discover(file, tests string) (plan, error) {
 func main() {
 	log.SetFlags(0)
 	tests := flag.String("tests", "", "go test -json -list output for standalone tests")
+	save := flag.String("save", "", "save results for a combined summary")
+	merge := flag.Bool("merge", false, "combine results from separate jobs")
+	failed := flag.Bool("failed", false, "an upstream job failed")
+	packages := flag.Bool("packages", false, "list packages with selected cases")
 	flag.Parse()
-	out := os.Stdout //nolint:forbidigo // Output is consumed by GitHub Actions.
+	var out io.Writer = os.Stdout //nolint:forbidigo // Output is consumed by GitHub Actions.
+	if *merge {
+		if err := combine(out, flag.Args(), *failed); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if flag.NArg() != 1 {
 		log.Fatal("usage: report [flags] PLAN.json")
 	}
@@ -180,11 +192,27 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *packages {
+		names := expected.packages()
+		if len(names) == 0 {
+			log.Fatal("no packages selected")
+		}
+		for _, name := range slices.Sorted(maps.Keys(names)) {
+			fmt.Fprintln(out, root+name)
+		}
+		return
+	}
 	actual, err := read(os.Stdin, true)
 	if err != nil {
 		log.Fatal(err)
 	}
 	result := actual.check(expected)
+	if *save != "" {
+		if err := result.save(*save); err != nil {
+			log.Fatal(err)
+		}
+		out = log.Writer()
+	}
 	if err := result.print(out); err != nil {
 		log.Fatal(err)
 	}

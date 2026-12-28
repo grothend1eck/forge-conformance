@@ -15,11 +15,14 @@ import (
 
 var states = map[string]string{
 	expectedCase: "selected",
+	deferred:     "deferred",
 	"gap":        "gap",
 	"na":         "N/A",
 	"untested":   "untested",
 }
 
+// Only case identifiers and outcomes cross job boundaries. Test output stays
+// in the job that ran the tests.
 type summary struct {
 	Cases      plan
 	Problems   []string

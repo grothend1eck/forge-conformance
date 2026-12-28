@@ -3,7 +3,11 @@ sources:
   selected:
     kind: '{{ requiredEnv "KIND" }}'
     spec:
+      #{{ if eq (env "FORGE") "github" }}
+      typefilter: {draft: true}
+      #{{ else }}
       url: '{{ requiredEnv "FORGE_URL" }}'
+      #{{ end }}
       owner: '{{ requiredEnv "OWNER" }}'
       repository: '{{ requiredEnv "REPOSITORY" }}'
       token: '{{ requiredEnv "FORGE_TOKEN" }}'
@@ -17,7 +21,11 @@ conditions:
     kind: '{{ requiredEnv "KIND" }}'
     sourceid: selected
     spec: &repository
+      #{{ if eq (env "FORGE") "github" }}
+      typefilter: {draft: true}
+      #{{ else }}
       url: '{{ requiredEnv "FORGE_URL" }}'
+      #{{ end }}
       owner: '{{ requiredEnv "OWNER" }}'
       repository: '{{ requiredEnv "REPOSITORY" }}'
       token: '{{ requiredEnv "FORGE_TOKEN" }}'

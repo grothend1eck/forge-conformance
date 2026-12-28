@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -75,15 +76,44 @@ func TestMatrix(t *testing.T) {
 	m := matrix{"write": {
 		"client@local": {passed: 1, total: 1},
 		"local":        {state: "gap"},
+		"remote":       {state: deferred},
 	}}
 	var out strings.Builder
 	m.print(&out, "files/TestSuiteWrite")
-	require.Contains(t, out.String(), "| Capability | client@local | local |")
-	require.Contains(t, out.String(), "| write | 1/1 | gap |")
+	require.Contains(t, out.String(), "| Capability | client@local | local | remote |")
+	require.Contains(t, out.String(), "| write | 1/1 | gap | deferred |")
 
 	delete(m["write"], "local")
 	m["write"]["other@local"] = cell{state: "gap"}
 	out.Reset()
 	m.print(&out, "files/TestSuiteWrite")
-	require.Contains(t, out.String(), "| Capability | client@local | other@local |")
+	require.Contains(t, out.String(), "| Capability | client@local | other@local | remote |")
+}
+
+func TestCombine(t *testing.T) {
+	const suite = "images/TestSuiteImages"
+	local := suite + "/local/digest/tag"
+	hosted := suite + "/hosted/digest/tag"
+	p := plan{
+		local:  {suite, "local", "digest", expectedCase},
+		hosted: {suite, "hosted", "digest", deferred},
+	}
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
+	r := run{plan: p, results: map[string]string{local: testPassed}}
+	require.NoError(t, r.check(p).save(a))
+	delete(p, local)
+	p[hosted] = declaration{suite, "hosted", "digest", expectedCase}
+	require.Equal(t, map[string]bool{"images": true}, p.packages())
+	r.results = map[string]string{hosted: testPassed}
+	require.NoError(t, r.check(p).save(b))
+
+	for _, files := range [][]string{{a, b}, {b, a}} {
+		var out strings.Builder
+		require.NoError(t, combine(&out, files, false))
+		require.Contains(t, out.String(), "**2/2 passed**")
+		require.Contains(t, out.String(), "| digest | 1/1 | 1/1 |")
+	}
+	require.Error(t, combine(io.Discard, []string{a, a}, false))
+	require.Error(t, combine(io.Discard, []string{a}, true))
 }

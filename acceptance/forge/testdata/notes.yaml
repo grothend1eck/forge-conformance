@@ -3,7 +3,11 @@ sources:
   latest:
     kind: '{{ requiredEnv "KIND" }}'
     spec:
+      #{{ if eq (env "FORGE") "github" }}
+      typefilter: {draft: true}
+      #{{ else }}
       url: '{{ requiredEnv "FORGE_URL" }}'
+      #{{ end }}
       owner: '{{ requiredEnv "OWNER" }}'
       repository: '{{ requiredEnv "REPOSITORY" }}'
       token: '{{ requiredEnv "FORGE_TOKEN" }}'
