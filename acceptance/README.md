@@ -41,3 +41,9 @@ Use `f.Attr("capability", "forge/draft-title")` to identify the check.
 ```sh
 go test -run '^$' -fuzz '^FuzzDraftTitle$' -fuzztime=1m ./pkg/plugins/resources/gitea/pullrequest
 ```
+
+The [nightly workflow](../.github/workflows/fuzz.yaml) uses up to eight
+runners with two workers each. Each target gets one minute until there are
+160 targets, then they share 160 minutes of fuzzing. On failure, run the
+commands in the summary from the repo root. Commit the minimized input under
+the package's `testdata/fuzz/` to replay it on every PR.
