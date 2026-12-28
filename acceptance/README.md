@@ -1,7 +1,7 @@
 # Acceptance tests
 
 `make test-acceptance` builds Updatecli and runs `./acceptance/...` as on a
-pull request. The forge tests start Gitea and Forgejo in Docker.
+pull request. The forge tests start Gitea, Forgejo and GitLab CE in Docker.
 Each case gets its own repository. No external credentials are needed.
 
 To repeat a case with the same binary:

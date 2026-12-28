@@ -58,6 +58,7 @@ type Spec struct {
 	//
 	// remark:
 	//   * setting "title" in the action is usually preferred.
+	//   * an existing draft keeps its draft prefix.
 	//
 	// example:
 	// ```
@@ -82,7 +83,7 @@ type Spec struct {
 	// "assignees" defines the list of assignees to add to the merge request.
 	//
 	// default:
-	//   empty
+	//   keep existing assignees on update.
 	//
 	// remark:
 	//   * only GitLab user IDs are accepted. To find a user ID:
@@ -97,7 +98,7 @@ type Spec struct {
 	// "reviewers" defines the list of reviewers to add to the merge request.
 	//
 	// default:
-	//   empty
+	//   keep existing reviewers on update.
 	//
 	// remark:
 	//   * only GitLab user IDs are accepted. To find a user ID:
@@ -161,7 +162,7 @@ type Spec struct {
 	//     to the source branch of the merge request.
 	//
 	AllowCollaboration *bool `yaml:",omitempty"`
-	// "automerge" defines if the auto merge feature is enabled on a new merge request.
+	// "automerge" enables automatic merging on new and updated merge requests, except drafts.
 	//
 	// default:
 	//   false

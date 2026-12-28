@@ -72,7 +72,8 @@ func (cli CLI) Run(t *testing.T, args ...string) Result {
 	return result
 }
 
-// Pipeline expects one successful pipeline. Use RunPipeline for failure cases.
+// Pipeline expects one successful pipeline. Use RunPipeline for failure cases
+// or manifests that expand to multiple pipelines.
 func (cli CLI) Pipeline(t *testing.T, mode, manifest string) reports.Report {
 	t.Helper()
 	run := cli.RunPipeline(t, mode, manifest)
@@ -91,12 +92,23 @@ func (cli CLI) RunPipeline(t *testing.T, mode, manifest string) Result {
 // Report reads the result of a single-pipeline manifest, including failed runs.
 func (r Result) Report(t *testing.T) reports.Report {
 	t.Helper()
+	all := r.Reports(t)
+	require.Len(t, all, 1, "expected one pipeline report")
+	return all[0]
+}
+
+// Reports includes one entry for each pipeline expanded by a search SCM.
+func (r Result) Reports(t *testing.T) reports.Reports {
+	t.Helper()
 	files, err := filepath.Glob(filepath.Join(r.tmp, "updatecli*", "report", "*", "*.yaml"))
 	require.NoError(t, err)
-	require.Len(t, files, 1, "expected one pipeline report")
-	data, err := os.ReadFile(files[0])
-	require.NoError(t, err)
-	var report reports.Report
-	require.NoError(t, yaml.Unmarshal(data, &report))
-	return report
+	var all reports.Reports
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		var report reports.Report
+		require.NoError(t, yaml.Unmarshal(data, &report))
+		all = append(all, report)
+	}
+	return all
 }

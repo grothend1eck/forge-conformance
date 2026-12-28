@@ -16,10 +16,10 @@ import (
 func (p project) releaseLookup(t *testing.T, createRelease func(*testing.T, string)) lookup {
 	t.Helper()
 	// A backport published last must not win a semantic version comparison.
-	for _, tag := range []string{"v1.8.0", "v1.10.0", "v2.0.0", "v1.9.0"} {
+	for _, tag := range []string{"v1.8.0", "v1.10.0", "v2.0.0", "v1.9.2"} {
 		createRelease(t, tag)
 	}
-	return lookup{project: p, kind: p.kind + "/release", filter: "semver", pattern: "~1", want: "v1.10.0", other: "v1.9.0"}
+	return lookup{project: p, kind: p.kind + "/release", filter: "semver", pattern: "~1", want: "v1.10.0", other: "v1.9.2"}
 }
 
 var releases = acceptance.Define("releases", releaseCases())

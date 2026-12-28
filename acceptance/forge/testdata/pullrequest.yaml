@@ -24,10 +24,16 @@ targets:
 
 actions:
   bump:
-    kind: '{{ requiredEnv "FORGE" }}/pullrequest'
+    kind: '{{ requiredEnv "FORGE" }}/{{ if eq (env "FORGE") "gitlab" }}mergerequest{{ else }}pullrequest{{ end }}'
     scmid: origin
     spec:
       title: '{{ env "TITLE" }}'
+      #{{ with env "SOURCE_BRANCH" }}
+      sourcebranch: '{{ . }}'
+      #{{ end }}
+      #{{ with env "TARGET_BRANCH" }}
+      targetbranch: '{{ . }}'
+      #{{ end }}
       #{{ with env "BODY" }}
       body: '{{ . }}'
       #{{ end }}
@@ -43,6 +49,12 @@ actions:
       #{{ with env "REVIEWER" }}
       reviewers: [{{ . }}]
       #{{ end }}
+      #{{ if eq (env "FORGE") "gitlab" }}
+      automerge: {{ requiredEnv "AUTO_MERGE" }}
+      #{{ if eq (env "DELETE_BRANCH") "true" }}
+      removesourcebranch: true
+      #{{ end }}
+      #{{ else }}
       url: '{{ requiredEnv "FORGE_URL" }}'
       owner: '{{ requiredEnv "OWNER" }}'
       repository: '{{ requiredEnv "REPOSITORY" }}'
@@ -51,3 +63,4 @@ actions:
         #{{ if eq (env "DELETE_BRANCH") "true" }}
         deletebranch: true
         #{{ end }}
+      #{{ end }}

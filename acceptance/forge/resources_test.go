@@ -36,6 +36,7 @@ var checkout = acceptance.Define("checkout", acceptance.Cases[project]{
 
 type publicProject struct {
 	project
+	latest     string
 	makePublic func(*testing.T)
 }
 
@@ -53,7 +54,7 @@ var anonymousRead = acceptance.Define("anonymous-read", acceptance.Cases[publicP
 		require.NotContains(t, output, "ERROR:")
 		report := run.Report(t)
 		for key, want := range map[string]string{
-			"tag": "v1.10.0", "latest": "v2.0.0", "mirror": "v2.0.0",
+			"tag": "v1.10.0", "latest": p.latest, "mirror": p.latest,
 			"release": "v1.9.0", "version": versionFile("v1"),
 		} {
 			require.NotNil(t, report.Sources[key], key)
@@ -154,6 +155,8 @@ func lookupCases() acceptance.Cases[lookup] {
 var (
 	branches  = acceptance.Define("branches", lookupCases())
 	tags      = acceptance.Define("tags", tagCases())
+	branchAge = acceptance.Define("branch-age", acceptance.Cases[lookup]{"all-too-recent": checkCooldown})
+	tagAge    = acceptance.Define("tag-age", acceptance.Cases[lookup]{"all-too-recent": checkCooldown})
 	latestTag = acceptance.Define("latest-tag", acceptance.Cases[lookup]{
 		"over-100-tags": func(t *testing.T, l lookup) {
 			checkLookup(t, l)

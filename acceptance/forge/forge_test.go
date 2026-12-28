@@ -13,6 +13,7 @@ func TestSuiteForge(t *testing.T) {
 	acceptance.Suite{
 		"gitea@gitea":   giteaInstance("gitea", giteaImage),
 		"gitea@forgejo": giteaInstance("forgejo", forgejoImage),
+		"gitlab":        gitLabInstance(),
 	}.Run(t)
 }
 
