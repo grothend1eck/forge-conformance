@@ -1,227 +1,244 @@
 //go:build acceptance
 
-package forge_test
+package forge
 
 import (
-	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/config"
-	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
-	"github.com/go-git/go-git/v5/storage/memory"
+	"gitea.dev/sdk"
 	"github.com/stretchr/testify/require"
-	"github.com/updatecli/updatecli/acceptance"
-	"github.com/updatecli/updatecli/pkg/core/result"
 )
 
-var checkout = acceptance.Define("checkout", acceptance.Cases[project]{
-	"source-condition-target": func(t *testing.T, p project) {
-		report := p.cli().Pipeline(t, "diff", "testdata/checkout.yaml")
-		require.NotNil(t, report.Sources["current"])
-		require.Equal(t, p.branch, report.Sources["current"].Scm.Branch.Source)
-		require.Equal(t, versionFile("v1"), report.Sources["current"].Information)
-		require.NotNil(t, report.Conditions["matches"])
-		require.Equal(t, p.branch, report.Conditions["matches"].Scm.Branch.Source)
-		require.True(t, report.Conditions["matches"].Pass)
-		require.NotNil(t, report.Targets["unchanged"])
-		require.Equal(t, p.branch, report.Targets["unchanged"].Scm.Branch.Source)
-		require.Equal(t, result.SUCCESS, report.Targets["unchanged"].Result)
-		require.False(t, report.Targets["unchanged"].Changed)
-	},
-})
+const (
+	resourceInput     = "input.txt"
+	resourceOutput    = "selected.txt"
+	resourceUntouched = "not selected"
+	resourceMissing   = "v77.0.0"
+)
 
-type publicProject struct {
-	project
-	makePublic func(*testing.T)
-}
-
-var anonymousRead = acceptance.Define("anonymous-read", acceptance.Cases[publicProject]{
-	"public-repository": func(t *testing.T, p publicProject) {
-		cli := p.cli()
-		const manifest = "testdata/public.yaml"
-		require.NotZero(t, cli.RunPipeline(t, "diff", manifest).ExitCode)
-		p.makePublic(t)
-		run := cli.RunPipeline(t, "diff", manifest)
-		require.Zero(t, run.ExitCode, "%s\n%s", run.Stdout, run.Stderr)
-		const localURL = "WARNING: inferring the package url: repository url: a local or missing host has no package url\n"
-		output := strings.ReplaceAll(run.Stdout+run.Stderr, localURL, "")
-		require.NotContains(t, output, "WARNING:")
-		require.NotContains(t, output, "ERROR:")
-		report := run.Report(t)
-		for key, want := range map[string]string{
-			"tag": "v1.10.0", "latest": "v2.0.0", "mirror": "v2.0.0",
-			"release": "v1.9.0", "version": versionFile("v1"),
-		} {
-			require.NotNil(t, report.Sources[key], key)
-			require.Equal(t, want, report.Sources[key].Information, key)
-		}
-		require.NotNil(t, report.Sources["branch"])
-		require.Contains(t, []string{"main", "stable"}, report.Sources["branch"].Information)
-		require.NotNil(t, report.Sources["readme"])
-		require.NotEmpty(t, report.Sources["readme"].Information)
-		require.NotEqual(t, report.Sources["version"].Information, report.Sources["readme"].Information)
-		for _, key := range []string{"branch", "main", "tag", "latest", "missing", "release", "explicit", "readme", "version"} {
-			require.NotNil(t, report.Conditions[key], key)
-			require.True(t, report.Conditions[key].Pass, key)
-		}
-		for _, key := range []string{"readme", "version"} {
-			require.NotNil(t, report.Targets[key], key)
-			require.Equal(t, result.SUCCESS, report.Targets[key].Result, key)
-			require.False(t, report.Targets[key].Changed, key)
-		}
-	},
-})
-
-type lookup struct {
-	project
-	kind, filter, pattern string
-	want, other           string
-	missingRepoError      string
-}
-
-func (l lookup) cli() acceptance.CLI {
-	cli := l.project.cli()
-	cli.Env = append(cli.Env, "KIND="+l.kind, "FILTER="+l.filter, "PATTERN="+l.pattern, "OTHER="+l.other)
-	return cli
-}
-
-func checkLookup(t *testing.T, l lookup) {
-	t.Helper()
-	cli := l.cli()
-	cli.Dir = t.TempDir()
-	report := cli.Pipeline(t, "apply", "testdata/lookup.yaml")
-	require.NotNil(t, report.Sources["selected"])
-	require.Equal(t, l.want, report.Sources["selected"].Information)
-	require.Len(t, report.Conditions, 3)
-	for _, key := range []string{"from-source", "explicit", "absent"} {
-		require.NotNil(t, report.Conditions[key])
-		require.True(t, report.Conditions[key].Pass, "%s: %s", key, report.Conditions[key].Description)
+func testBranches(t *testing.T, s *server) {
+	r := s.newRepo(t)
+	for _, branch := range []string{"v1.9.0", "v1.10.0", "v2.0.0", "release/candidate"} {
+		r.git(t, "push", "origin", r.base+":refs/heads/"+branch)
 	}
-	data, err := os.ReadFile(filepath.Join(cli.Dir, "SELECTED"))
-	require.NoError(t, err)
-	require.Equal(t, l.want, string(data))
+	before := r.refs(t)
+	branches, resp, err := s.client.Repositories.ListRepoBranches(t.Context(), s.owner, r.name, gitea.ListRepoBranchesOptions{})
+	if err != nil {
+		s.apiFailure(t, "read fixture branches", resp, err)
+	}
+	if len(branches) < 4 {
+		t.Fatalf("read fixture branches: got %d branches, want at least four", len(branches))
+	}
+	// With no filter the resource takes the final item in server list order,
+	// not the repository's default branch or the most recent Git commit.
+	last := branches[len(branches)-1].Name
+	if before["refs/heads/"+last] == "" {
+		t.Fatalf("API branch %q is absent from remote Git refs", last)
+	}
+	testResourceSelectors(t, s, r.name, "branch", []resourceSelection{
+		{name: "default", want: last},
+		{name: "semver", kind: "semver", pattern: "~1", want: "v1.10.0"},
+		{name: "regex", kind: "regex", pattern: `^release/`, want: "release/candidate"},
+		{name: "latest-exact", kind: "latest", pattern: r.base, want: r.base},
+		{name: "no-match", kind: "regex", pattern: `^missing/`, wantError: `no version found matching pattern "^missing/"`},
+	})
+	testResourceConditions(t, s, r.name, "branch", "branch", "release/candidate")
+	testUnsupportedRefTarget(t, s, r.name, "branch", "target not supported for the plugin Gitea branch")
+	if got := r.refs(t); !maps.Equal(got, before) {
+		t.Fatalf("branch sources/conditions and rejected target changed remote refs: got %v, want %v", got, before)
+	}
+	runRequired(t, "pagination", func(t *testing.T) { testBranchPagination(t, s) })
 }
 
-func checkSourceFailure(t *testing.T, cli acceptance.CLI) {
+func testTags(t *testing.T, s *server) {
+	r := s.newRepo(t)
+	r.git(t, "tag", "v1.9.0", r.base)
+	r.git(t, "push", "origin", "refs/tags/v1.9.0")
+	// Use a single known ref for the default: the Git refs endpoint's list
+	// order is not a portable recency contract.
+	runRequired(t, "source/default", func(t *testing.T) {
+		before := r.refs(t)
+		checkResourceSelection(t, s, r.name, "tag", resourceSelection{want: "v1.9.0"})
+		require.Equal(t, before, r.refs(t), "reading the default tag must not change remote refs")
+	})
+	for _, tag := range []string{"v1.10.0", "v2.0.0", "snapshot/nightly"} {
+		r.git(t, "tag", tag, r.base)
+	}
+	r.git(t, "push", "origin", "--tags")
+	before := r.refs(t)
+	testResourceSelectors(t, s, r.name, "tag", []resourceSelection{
+		{name: "semver", kind: "semver", pattern: "~1", want: "v1.10.0"},
+		{name: "regex", kind: "regex", pattern: `^snapshot/`, want: "snapshot/nightly"},
+		{name: "latest-exact", kind: "latest", pattern: "v1.9.0", want: "v1.9.0"},
+		{name: "no-match", kind: "semver", pattern: "~7", wantError: `no Gitea tags found matching pattern "~7"`},
+	})
+	testResourceConditions(t, s, r.name, "tag", "tag", "snapshot/nightly")
+	testUnsupportedRefTarget(t, s, r.name, "tag", "target not supported for the plugin Gitea Tags")
+	if got := r.refs(t); !maps.Equal(got, before) {
+		t.Fatalf("tag sources/conditions and rejected target changed remote refs: got %v, want %v", got, before)
+	}
+}
+
+type resourceSelection struct {
+	name      string
+	kind      string
+	pattern   string
+	age       map[string]string
+	want      string
+	hold      bool
+	wantError string
+}
+
+func testResourceSelectors(t *testing.T, s *server, repo, kind string, cases []resourceSelection) {
 	t.Helper()
-	run := cli.RunPipeline(t, "diff", "testdata/source.yaml")
-	require.NotZero(t, run.ExitCode)
-	source := run.Report(t).Sources["selected"]
-	require.NotNil(t, source)
-	require.Equal(t, result.FAILURE, source.Result)
-	require.Empty(t, source.Information)
+	for _, tc := range cases {
+		runRequired(t, "source/"+tc.name, func(t *testing.T) {
+			checkResourceSelection(t, s, repo, kind, tc)
+		})
+	}
 }
 
-func checkCooldown(t *testing.T, l lookup) {
+func checkResourceSelection(t *testing.T, s *server, repo, kind string, tc resourceSelection) {
 	t.Helper()
-	cli := l.cli()
-	cli.Env = append(cli.Env, "MINIMUM_AGE=100y")
-	source := cli.Pipeline(t, "diff", "testdata/source.yaml").Sources["selected"]
-	require.NotNil(t, source)
-	require.Equal(t, result.SKIPPED, source.Result)
-	require.Empty(t, source.Information)
+	c := newCLI(t, s)
+	spec := map[string]any{}
+	if tc.kind != "" {
+		spec["versionfilter"] = map[string]string{"kind": tc.kind, "pattern": tc.pattern}
+	}
+	if tc.age != nil {
+		spec["age"] = tc.age
+	}
+	manifest := map[string]any{
+		"name":    "Select a Gitea " + kind,
+		"sources": map[string]any{"selection": resourceNode(s, repo, kind, spec)},
+	}
+	if tc.wantError != "" {
+		// Leave the source as a leaf so its error isn't masked by skipped dependents.
+		res := c.run(t, "apply", manifestYAML(t, manifest))
+		if res.ExitCode != 1 {
+			t.Fatalf("source failure: apply exited %d, want 1", res.ExitCode)
+		}
+		requireOutput(t, res.Output, tc.wantError)
+		return
+	}
+
+	writeResourceFile(t, c.runner.Dir, resourceOutput, resourceUntouched)
+	condition := resourceNode(s, repo, kind, nil)
+	condition["sourceid"] = "selection"
+	target := resourceFileNode(resourceOutput, "")
+	target["sourceid"] = "selection"
+	manifest["conditions"] = map[string]any{"exists": condition}
+	manifest["targets"] = map[string]any{"record": target}
+	out := c.ok(t, "apply", manifestYAML(t, manifest))
+	if tc.hold {
+		requireOutput(t, out, "matches the age filter yet")
+		assertResourceFile(t, c.runner.Dir, resourceOutput, resourceUntouched)
+		return
+	}
+	assertResourceFile(t, c.runner.Dir, resourceOutput, tc.want)
 }
 
-func lookupCases() acceptance.Cases[lookup] {
-	return acceptance.Cases[lookup]{
-		"selection-and-conditions": checkLookup,
-		"no-match": func(t *testing.T, l lookup) {
-			l.filter, l.pattern = "regex", "^does-not-exist$"
-			checkSourceFailure(t, l.cli())
-		},
-		"missing-repository": func(t *testing.T, l lookup) {
-			l.name += "-missing"
-			checkSourceFailure(t, l.cli())
-			l.filter, l.pattern = "", ""
-			checkSourceFailure(t, l.cli())
-			condition := l.cli().RunPipeline(t, "diff", "testdata/condition.yaml")
-			require.NotZero(t, condition.ExitCode)
-			check := condition.Report(t).Conditions["exists"]
-			require.NotNil(t, check)
-			require.Equal(t, result.FAILURE, check.Result)
-			require.False(t, check.Pass)
-			if l.missingRepoError != "" {
-				require.Contains(t, condition.Stdout+condition.Stderr, "\t"+l.missingRepoError+"\n")
+func testResourceConditions(t *testing.T, s *server, repo, kind, field, present string) {
+	t.Helper()
+	for _, tc := range []struct {
+		name       string
+		explicit   string
+		fed        bool
+		failWhen   bool
+		wantPassed bool
+	}{
+		{name: "explicit-overrides-source", explicit: present, fed: true, wantPassed: true},
+		{name: "source-missing", fed: true},
+		{name: "failwhen-missing", explicit: resourceMissing, failWhen: true, wantPassed: true},
+		{name: "failwhen-present", explicit: present, failWhen: true},
+	} {
+		runRequired(t, "condition/"+tc.name, func(t *testing.T) {
+			c := newCLI(t, s)
+			writeResourceFile(t, c.runner.Dir, resourceOutput, resourceUntouched)
+			spec := map[string]any{}
+			if tc.explicit != "" {
+				spec[field] = tc.explicit
 			}
-		},
+			condition := resourceNode(s, repo, kind, spec)
+			condition["failwhen"] = tc.failWhen
+			target := resourceFileNode(resourceOutput, "passed")
+			target["disablesourceinput"] = true
+			manifest := map[string]any{
+				"name":       "Gate a local write with Gitea " + kind,
+				"conditions": map[string]any{"exists": condition},
+				"targets":    map[string]any{"check": target},
+			}
+			if tc.fed {
+				writeResourceFile(t, c.runner.Dir, resourceInput, resourceMissing)
+				manifest["sources"] = map[string]any{"input": resourceFileNode(resourceInput, "")}
+				condition["sourceid"] = "input"
+			} else {
+				condition["disablesourceinput"] = true
+			}
+			// An unmet condition gates the target; it is not a CLI execution error.
+			c.ok(t, "apply", manifestYAML(t, manifest))
+			want := resourceUntouched
+			if tc.wantPassed {
+				want = "passed"
+			}
+			assertResourceFile(t, c.runner.Dir, resourceOutput, want)
+		})
 	}
 }
 
-var (
-	branches  = acceptance.Define("branches", lookupCases())
-	tags      = acceptance.Define("tags", tagCases())
-	branchAge = acceptance.Define("branch-age", acceptance.Cases[lookup]{"all-too-recent": checkCooldown})
-	tagAge    = acceptance.Define("tag-age", acceptance.Cases[lookup]{"all-too-recent": checkCooldown})
-	latestTag = acceptance.Define("latest-tag", acceptance.Cases[lookup]{
-		"over-100-tags": func(t *testing.T, l lookup) {
-			checkLookup(t, l)
-			l.filter, l.pattern = "latest", "latest"
-			checkLookup(t, l)
-
-			// Also select the tag at the far end of the list as a source.
-			l.filter, l.pattern = "semver", l.other
-			l.want, l.other = l.other, l.want
-			checkLookup(t, l)
-		},
-	})
-)
-
-func tagCases() acceptance.Cases[lookup] {
-	cases := lookupCases()
-	cases["missing-range"] = func(t *testing.T, l lookup) {
-		l.pattern = "~0"
-		checkSourceFailure(t, l.cli())
-	}
-	cases["missing-version"] = func(t *testing.T, l lookup) {
-		l.pattern = "v0.3.11"
-		checkSourceFailure(t, l.cli())
-	}
-	cases["empty-tag"] = func(t *testing.T, l lookup) {
-		l.other = ""
-		condition := l.cli().Pipeline(t, "diff", "testdata/condition.yaml").Conditions["exists"]
-		require.NotNil(t, condition)
-		require.False(t, condition.Pass)
-	}
-	cases["exact-version"] = func(t *testing.T, l lookup) {
-		l.pattern = "1.9.0"
-		source := l.cli().Pipeline(t, "diff", "testdata/source.yaml").Sources["selected"]
-		require.NotNil(t, source)
-		require.Equal(t, "v1.9.0", source.Information)
-	}
-	return cases
-}
-
-func (p project) branchLookup() lookup {
-	return lookup{project: p, kind: p.kind + "/branch", filter: "regex", pattern: "^stable$", want: "stable", other: "main"}
-}
-
-func (p project) tagLookup(t *testing.T, createTag func(*testing.T, string)) lookup {
+func testUnsupportedRefTarget(t *testing.T, s *server, repo, kind, wantError string) {
 	t.Helper()
-	for _, tag := range []string{"v1.10.0", "v1.9.0", "v2.0.0"} {
-		createTag(t, tag)
-	}
-	return lookup{project: p, kind: p.kind + "/tag", filter: "semver", pattern: "~1", want: "v1.10.0", other: "v1.9.0"}
+	runRequired(t, "target/unsupported", func(t *testing.T) {
+		c := newCLI(t, s)
+		target := resourceNode(s, repo, kind, map[string]any{kind: resourceMissing})
+		target["disablesourceinput"] = true
+		manifest := manifestYAML(t, map[string]any{
+			"name":    "Reject an unsupported Gitea target",
+			"targets": map[string]any{"unsupported": target},
+		})
+		for _, mode := range []string{"diff", "apply"} {
+			res := c.run(t, mode, manifest)
+			if res.ExitCode != 1 {
+				t.Fatalf("unsupported target: %s exited %d, want 1", mode, res.ExitCode)
+			}
+			requireOutput(t, res.Output, wantError)
+		}
+	})
 }
 
-// Push the whole history at once instead of issuing a request per tag.
-func (p project) pushTags(t *testing.T) {
-	t.Helper()
-	auth := &githttp.BasicAuth{Username: p.user, Password: p.token}
-	repo, err := git.CloneContext(t.Context(), memory.NewStorage(), nil, &git.CloneOptions{
-		URL: p.url + "/" + p.owner + "/" + p.name + ".git", Auth: auth,
-	})
-	require.NoError(t, err)
-	head, err := repo.Head()
-	require.NoError(t, err)
-	for i := range 101 {
-		_, err := repo.CreateTag(fmt.Sprintf("v3.0.%d", i), head.Hash(), nil)
-		require.NoError(t, err)
+func resourceNode(s *server, repo, kind string, extra map[string]any) map[string]any {
+	spec := map[string]any{
+		"url": s.url, "owner": s.owner, "repository": repo,
 	}
-	require.NoError(t, repo.PushContext(t.Context(), &git.PushOptions{
-		Auth: auth, RefSpecs: []config.RefSpec{"refs/tags/*:refs/tags/*"},
-	}))
+	maps.Copy(spec, extra)
+	return map[string]any{"kind": "gitea/" + kind, "spec": spec}
+}
+
+func resourceFileNode(file, content string) map[string]any {
+	spec := map[string]any{"file": file}
+	if content != "" {
+		spec["content"] = content
+	}
+	return map[string]any{"kind": "file", "spec": spec}
+}
+
+func writeResourceFile(t *testing.T, dir, file, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertResourceFile(t *testing.T, dir, file, want string) {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != want {
+		t.Fatalf("%s did not contain the expected value %q", file, want)
+	}
 }

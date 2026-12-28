@@ -33,7 +33,7 @@ func TestPullRequestBody(t *testing.T) {
 		got, err := pr.pullRequestBody("", report, false)
 		require.NoError(t, err)
 
-		expected, err := utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString(), false)
+		expected, err := utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString())
 		require.NoError(t, err)
 
 		assert.Equal(t, expected, got)
@@ -52,7 +52,7 @@ func TestPullRequestBody(t *testing.T) {
 		mergedDescription, err := reports.MergeFromMarkdown("existing body", report.ToActionsMarkdownString())
 		require.NoError(t, err)
 
-		expected, err := utils.GeneratePullRequestBodyMarkdown("", mergedDescription, false)
+		expected, err := utils.GeneratePullRequestBodyMarkdown("", mergedDescription)
 		require.NoError(t, err)
 
 		assert.Equal(t, expected, got)

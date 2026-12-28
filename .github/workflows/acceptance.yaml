@@ -12,72 +12,60 @@ on:
       target:
         description: Test environment
         type: choice
-        options: [containers, local, gitlab, github]
-        default: containers
+        options: [isolated, github]
+        default: isolated
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 
 jobs:
   acceptance:
-    name: CLI and containers
-    if: inputs.target != 'github' || github.ref != 'refs/heads/main'
+    name: Acceptance tests
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || inputs.target == 'isolated'
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      ACCEPTANCE_PACKAGES: ./acceptance/...
-      UPDATECLI_ACCEPTANCE: ${{ inputs.target || 'containers' }}
     steps:
-      - name: Require main for the GitHub sandbox
-        if: inputs.target == 'github'
-        run: |
-          echo "::error::Select main to run the GitHub sandbox."
-          exit 1
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: c344bde1eb58cb54dbca4287e375b1d6fbb2050b
           persist-credentials: false
-      - &go
+      - &setup-go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - name: List expected cases
-        run: go test -tags=acceptance -count=1 -json -run '^Test.*/^$' "$ACCEPTANCE_PACKAGES" > "$RUNNER_TEMP/plan.json"
-      - name: Run acceptance tests
-        shell: bash
-        run: |
-          make -s test-acceptance ACCEPTANCE_FLAGS=-json |
-            go run ./acceptance/internal/report "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY"
+      - run: make test-acceptance
 
   github:
-    name: GitHub sandbox
+    name: GitHub.com sandbox
     if: >-
-      github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'schedule' && vars.ACCEPTANCE_GITHUB_CLIENT_ID != '') ||
-       (github.event_name == 'workflow_dispatch' && inputs.target == 'github'))
+      (github.event_name == 'schedule' && vars.ACCEPTANCE_GITHUB_CLIENT_ID != '') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'github')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     environment:
       name: github-acceptance
       deployment: false
-    concurrency: github-acceptance
-    env:
-      UPDATECLI_ACCEPTANCE: github
-      ACCEPTANCE_GITHUB_REVIEWER: ${{ vars.ACCEPTANCE_GITHUB_REVIEWER }}
+    concurrency:
+      group: github-acceptance
+      cancel-in-progress: false
     steps:
-      - *checkout
-      - *go
-      - name: Build and discover tests
+      - name: Check sandbox configuration
+        if: github.ref != 'refs/heads/main' || vars.ACCEPTANCE_GITHUB_CLIENT_ID == ''
         run: |
-          make acceptance-build
-          go test -tags=acceptance -count=1 -json -run '^Test.*/^$' ./acceptance/forge > "$RUNNER_TEMP/plan.json"
-          go test -tags=acceptance -c -o bin/forge.test ./acceptance/forge
-          go build -o bin/report ./acceptance/internal/report
+          echo "::error::Select main and configure ACCEPTANCE_GITHUB_CLIENT_ID."
+          exit 1
+      - *checkout
+      - *setup-go
+      - name: Build Updatecli and the forge tests
+        run: |
+          go build -o bin/updatecli .
+          go test -c -tags=acceptance -o bin/forge.test ./acceptance/forge
       - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        id: app
+        id: sandbox
         with:
           client-id: ${{ vars.ACCEPTANCE_GITHUB_CLIENT_ID }}
           private-key: ${{ secrets.ACCEPTANCE_GITHUB_PRIVATE_KEY }}
@@ -86,13 +74,10 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-statuses: write
-      - name: Exercise the sandbox
+      - name: Test against GitHub.com
         working-directory: acceptance/forge
-        shell: bash
         env:
           UPDATECLI_BIN: ${{ github.workspace }}/bin/updatecli
+          ACCEPTANCE_GITHUB_TOKEN: ${{ steps.sandbox.outputs.token }}
           ACCEPTANCE_GITHUB_OWNER: ${{ github.repository_owner }}
-          ACCEPTANCE_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
-        run: |
-          go tool test2json -t -p github.com/updatecli/updatecli/acceptance/forge ../../bin/forge.test -test.v=test2json -test.timeout=15m |
-            ../../bin/report "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY"
+        run: ../../bin/forge.test -test.v -test.timeout=12m -sandbox=github

@@ -74,7 +74,6 @@ func init() {
 	addDisableChangelogFlag(composeDiffCmd, &disableChangelog)
 	addValidateSchemaFlag(composeDiffCmd, &validateSchema)
 	addRelativePathsFlag(composeDiffCmd, &relativePaths)
-	addLocalCheckoutFlag(composeDiffCmd)
 	addExportReportToYAMLFlag(composeDiffCmd, &exportReportToYAML)
 	addDisableUdashReportFlag(composeDiffCmd, &disableUdashReport)
 

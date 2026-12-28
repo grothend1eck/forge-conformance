@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	goyaml "go.yaml.in/yaml/v4"
 )
@@ -18,9 +17,15 @@ func searchHelmfileFiles(rootDir string, files []string) ([]string, error) {
 
 	log.Debugf("Looking for Helmfile(s) in %q", rootDir)
 
-	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
+	// To do switch to WalkDir which is more efficient, introduced in 1.16
+	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
+		if err != nil {
+			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
+			return err
+		}
+
 		for _, f := range files {
-			match, err := filepath.Match(f, d.Name())
+			match, err := filepath.Match(f, info.Name())
 			if err != nil {
 				log.Errorln(err)
 				continue

@@ -8,7 +8,6 @@ import (
 	"sort"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	goyaml "go.yaml.in/yaml/v4"
 )
@@ -19,7 +18,12 @@ func searchDockerComposeFiles(rootDir string, filePatterns []string) ([]string, 
 
 	log.Debugf("Looking for Docker compose file(s) in %q", rootDir)
 
-	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
+	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
+			return err
+		}
+
 		if !d.IsDir() {
 			for _, f := range filePatterns {
 				match, err := filepath.Match(f, d.Name())

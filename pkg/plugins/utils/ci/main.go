@@ -24,11 +24,7 @@ func New() (ci CIEngine, err error) {
 		return GitLabCi{}, nil
 	}
 
-	// Forgejo runners can also set GITEA_ACTIONS. Both expose GitHub Actions variables.
-	if os.Getenv("FORGEJO_ACTIONS") == True {
-		return ForgejoActions{}, nil
-	}
-
+	// Gitea Actions also exposes GitHub Actions variables so it must be detected first
 	if os.Getenv("GITEA_ACTIONS") != "" {
 		return GiteaActions{}, nil
 	}

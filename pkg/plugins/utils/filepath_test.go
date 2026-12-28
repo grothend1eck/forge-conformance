@@ -1,12 +1,9 @@
 package utils
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestFindFilesMatchingPathPattern tests FindFilesMatchingPathPattern function
@@ -50,14 +47,4 @@ func TestFindFilesMatchingPathPattern(t *testing.T) {
 			assert.Equal(t, data.expectedFoundFiles, gotFoundFiles)
 		})
 	}
-}
-
-func TestFindFilesMatchingPathPatternAbsolute(t *testing.T) {
-	dir := t.TempDir()
-	for _, name := range []string{"a.yaml", "b.yaml", "c.txt"} {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600))
-	}
-	got, err := FindFilesMatchingPathPattern("", filepath.Join(dir, "*.yaml"))
-	require.NoError(t, err)
-	assert.Equal(t, []string{filepath.Join(dir, "a.yaml"), filepath.Join(dir, "b.yaml")}, got)
 }

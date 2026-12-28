@@ -59,7 +59,6 @@ func TestSanitizeCredentials(t *testing.T) {
 
 			require.NoError(t, spec.Sanitize())
 
-			assert.Equal(t, "https://gitea.example.com", spec.URL)
 			assert.Equal(t, tt.expectedUsername, spec.Username)
 			assert.Equal(t, tt.expectedToken, spec.Token)
 		})

@@ -8,8 +8,6 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 // dockerGHAManifestSpec contains the parameters to generate the Updatecli manifest specifically for Docker images.
@@ -73,17 +71,12 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		}
 	}
 
-	// New versions are looked up under the upstream name, while the target keeps
-	// the image name written in the file.
-	sourceImageName := g.spec.RegistryMappings.Resolve(imageName)
-
-	sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, g.spec.CredentialsDocker)
+	sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, g.spec.CredentialsDocker)
 
 	versionFilterKind := g.versionFilter.Kind
 	versionFilterPattern := g.versionFilter.Pattern
 	versionFilterRegex := g.versionFilter.Regex
 	tagFilter := "*"
-	var currentTagAge age.Spec
 	architecture := ""
 
 	if sourceSpec != nil {
@@ -94,37 +87,31 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		architecture = sourceSpec.Architecture
 	}
 
-	// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence.
-	// The tag filter derived from the current tag is kept, so that the image variant such as "alpine"
-	// doesn't change: the autodiscovery spec has no tag filter to override it.
+	// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
 	if !g.spec.VersionFilter.IsZero() {
 		versionFilterKind = g.versionFilter.Kind
-		versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(g.spec.Age, g.versionFilter, imageTag, "*")
+		versionFilterPattern, err = g.versionFilter.GreaterThanPattern(imageTag)
 		versionFilterRegex = g.versionFilter.Regex
-	} else if g.spec.Age.MayDowngrade() {
-		versionFilterPattern = version.UnboundedPattern(imageTag)
-	}
-
-	// The dockerimage source refuses an age filter with the kind "latest", which actions accept
-	sourceAge := g.spec.Age.Spec
-	if versionFilterKind == version.LATESTVERSIONKIND {
-		sourceAge = age.Spec{}
-		currentTagAge = age.Spec{}
+		tagFilter = ""
+		if err != nil {
+			log.Debugf("building version filter pattern: %s", err)
+			sourceSpec.VersionFilter.Pattern = "*"
+		}
 	}
 
 	var tmpl *template.Template
 	if g.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDockerDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(manifestTemplateDockerDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if g.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDockerDigest)
+		tmpl, err = template.New("manifest").Parse(manifestTemplateDockerDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !g.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDockerLatest)
+		tmpl, err = template.New("manifest").Parse(manifestTemplateDockerLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -133,66 +120,41 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		return nil, nil
 	}
 
-	// A mirror may not serve a version found upstream yet, or may serve it under
-	// another digest, so the target only runs once the mirror has what it writes.
-	// Every template writes the "digest" source with digest enabled, else the "image" one.
-	mirrorConditionSourceID := "image"
-	if g.digest {
-		mirrorConditionSourceID = "digest"
-	}
-	mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, g.spec.CredentialsDocker)
-
 	targetPrefix := imageName + ":"
 	if strings.HasPrefix(spec.Image, "docker://") {
 		targetPrefix = "docker://" + imageName + ":"
 	}
 
 	params := struct {
-		ActionName              string
-		ActionID                string
-		ImageName               string
-		SourceImageName         string
-		ImageTag                string
-		ImageArchitecture       string
-		TargetName              string
-		TargetFile              string
-		TargetKey               string
-		TargetPrefix            string
-		TagFilter               string
-		VersionFilterKind       string
-		VersionFilterPattern    string
-		SourceAge               age.Spec
-		VersionFilterRegex      string
-		ScmID                   string
-		MirrorCondition         bool
-		MirrorConditionSourceID string
-		MirrorUsername          string
-		MirrorPassword          string
-		MirrorToken             string
-		CurrentTagAge           dockerimage.CurrentTagAgeCondition
+		ActionName           string
+		ActionID             string
+		ImageName            string
+		ImageTag             string
+		ImageArchitecture    string
+		TargetName           string
+		TargetFile           string
+		TargetKey            string
+		TargetPrefix         string
+		TagFilter            string
+		VersionFilterKind    string
+		VersionFilterPattern string
+		VersionFilterRegex   string
+		ScmID                string
 	}{
-		ActionName:              spec.ActionName,
-		ActionID:                g.actionID,
-		ImageName:               imageName,
-		SourceImageName:         sourceImageName,
-		ImageTag:                imageTag,
-		ImageArchitecture:       architecture,
-		TargetName:              fmt.Sprintf(`deps: bump docker image %q in %q to {{ source %q }}`, imageName, spec.RelativeFoundFile, imageName),
-		TargetFile:              spec.RelativeFoundFile,
-		TargetKey:               spec.TargetKey,
-		TargetPrefix:            targetPrefix,
-		TagFilter:               tagFilter,
-		VersionFilterKind:       versionFilterKind,
-		VersionFilterPattern:    versionFilterPattern,
-		SourceAge:               sourceAge,
-		VersionFilterRegex:      versionFilterRegex,
-		ScmID:                   g.scmID,
-		MirrorCondition:         sourceImageName != imageName,
-		MirrorConditionSourceID: mirrorConditionSourceID,
-		MirrorUsername:          mirrorCredential.Username,
-		MirrorPassword:          mirrorCredential.Password,
-		MirrorToken:             mirrorCredential.Token,
-		CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition("currenttagage", sourceSpec, imageTag, currentTagAge).WithArchitecture(architecture),
+		ActionName:           spec.ActionName,
+		ActionID:             g.actionID,
+		ImageName:            imageName,
+		ImageTag:             imageTag,
+		ImageArchitecture:    architecture,
+		TargetName:           fmt.Sprintf(`deps: bump docker image %q in %q to {{ source %q }}`, imageName, spec.RelativeFoundFile, imageName),
+		TargetFile:           spec.RelativeFoundFile,
+		TargetKey:            spec.TargetKey,
+		TargetPrefix:         targetPrefix,
+		TagFilter:            tagFilter,
+		VersionFilterKind:    versionFilterKind,
+		VersionFilterPattern: versionFilterPattern,
+		VersionFilterRegex:   versionFilterRegex,
+		ScmID:                g.scmID,
 	}
 
 	manifest := bytes.Buffer{}

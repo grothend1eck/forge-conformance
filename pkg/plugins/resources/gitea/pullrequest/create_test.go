@@ -26,21 +26,10 @@ func testActionReport(targetID string) reports.Action {
 	}
 }
 
-// truncatedNote is part of the note shown when a report was truncated
-const truncatedNote = "The report was truncated"
-
 func TestCreateActionExistingPullRequest(t *testing.T) {
 	previousReport := testActionReport("previous")
-	previousBody, err := utils.GeneratePullRequestBody("", previousReport.ToActionsString(), false)
+	previousBody, err := utils.GeneratePullRequestBody("", previousReport.ToActionsString())
 	require.NoError(t, err)
-
-	longReport := testActionReport("previous")
-	longReport.Targets[0].Changelogs = []reports.ActionTargetChangelog{
-		{Title: "v2.0.0", Description: strings.Repeat("A release note line\n", 5000)},
-	}
-	truncatedBody, err := utils.GeneratePullRequestBody("", longReport.ToActionsString(), false)
-	require.NoError(t, err)
-	require.True(t, utils.IsReportTruncated(truncatedBody))
 
 	testData := []struct {
 		name             string
@@ -59,20 +48,6 @@ func TestCreateActionExistingPullRequest(t *testing.T) {
 			existingBody:     previousBody,
 			expectedTitle:    "report title",
 			expectedContains: []string{"title of previous", "title of current"},
-		},
-		{
-			name:             "Truncation note is kept when merging a truncated description",
-			existingBody:     truncatedBody,
-			expectedTitle:    "report title",
-			expectedContains: []string{"title of previous", "title of current", truncatedNote},
-		},
-		{
-			name:             "Truncation note is dropped on reset",
-			existingBody:     truncatedBody,
-			resetDescription: true,
-			expectedTitle:    "report title",
-			expectedContains: []string{"title of current"},
-			expectedMissing:  []string{"title of previous", truncatedNote},
 		},
 		{
 			name:             "Report replaces the existing description on reset",
@@ -188,7 +163,6 @@ func TestCreateActionForkPullRequest(t *testing.T) {
 	testData := []struct {
 		name          string
 		requestStatus int
-		missingLabel  bool
 	}{
 		{
 			name:          "Reviewer request succeeds",
@@ -197,10 +171,6 @@ func TestCreateActionForkPullRequest(t *testing.T) {
 		{
 			name:          "Reviewer request fails",
 			requestStatus: http.StatusForbidden,
-		},
-		{
-			name:         "Label disappeared before opening the pull request",
-			missingLabel: true,
 		},
 	}
 
@@ -225,15 +195,7 @@ func TestCreateActionForkPullRequest(t *testing.T) {
 					_, _ = w.Write([]byte(`{"max_response_items":50}`))
 				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/updatecli/updatecli/branches":
 					_ = json.NewEncoder(w).Encode([]giteasdk.Branch{{Name: "updatecli"}, {Name: "main"}})
-				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/updatecli/updatecli/labels":
-					w.Header().Set("X-Total-Count", "1")
-					_, _ = w.Write([]byte(`[{"id":7,"name":"go"}]`))
 				case r.Method == http.MethodPost && r.URL.Path == pullsPath:
-					if tt.missingLabel {
-						var create giteasdk.CreatePullRequestOption
-						assert.NoError(t, json.NewDecoder(r.Body).Decode(&create))
-						assert.Equal(t, []int64{7}, create.Labels)
-					}
 					calls = append(calls, r.URL.Path)
 					w.WriteHeader(http.StatusCreated)
 					_ = json.NewEncoder(w).Encode(giteasdk.PullRequest{
@@ -277,16 +239,10 @@ func TestCreateActionForkPullRequest(t *testing.T) {
 				TargetBranch: "main",
 			}
 
-			if tt.missingLabel {
-				g.spec.Labels = []string{"go"}
-			}
 			report := testActionReport("current")
 
 			err = g.CreateAction(t.Context(), &report, false)
-			if tt.missingLabel {
-				require.ErrorContains(t, err, `label "go" wasn't added`)
-				assert.Equal(t, []string{pullsPath}, calls)
-			} else if tt.requestStatus == http.StatusCreated {
+			if tt.requestStatus == http.StatusCreated {
 				require.NoError(t, err)
 				assert.Equal(t, []string{pullsPath, openedPath + "/requested_reviewers", openedPath + "/merge"}, calls)
 			} else {

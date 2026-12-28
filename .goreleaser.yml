@@ -74,11 +74,12 @@ builds:
   - id: updatecli
     env:
       - CGO_ENABLED=0
-    main: .
+    main: ./main.go
     binary: updatecli
     ldflags:
       - -w -s
       - -X "github.com/updatecli/updatecli/pkg/core/version.BuildTime={{.Date}}"
+      - -X "github.com/updatecli/updatecli/pkg/core/version.GoVersion={{.Env.GOVERSION}}"
       - -X "github.com/updatecli/updatecli/pkg/core/version.Version={{ .Version }}"
     goos:
       - linux

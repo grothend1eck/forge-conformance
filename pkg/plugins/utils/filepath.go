@@ -8,7 +8,6 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
 
 // FindFilesMatchingPathPattern returns a list of files matching a file pattern.
@@ -24,12 +23,6 @@ func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, er
 		return []string{filePathPattern}, nil
 	}
 
-	// A "manifest://" pattern would be matched against the checkout and find nothing.
-	if pathresolver.IsManifestPath(filePathPattern) {
-		return nil, fmt.Errorf("pattern %q is not supported: \"searchpattern\" does not accept %q paths",
-			filePathPattern, pathresolver.ManifestPrefix)
-	}
-
 	filePathPattern = strings.TrimPrefix(filePathPattern, "file://")
 
 	results := []string{}
@@ -42,11 +35,8 @@ func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, er
 		}
 	}
 
-	// an absolute pattern is matched against absolute paths and returns them as-is;
-	// walk from its static prefix so a pattern like "/srv/*/app.yaml" still works
-	absPattern := filepath.IsAbs(filePathPattern)
-	if absPattern {
-		rootDir = staticPrefixDir(filePathPattern)
+	if filepath.IsAbs(filePathPattern) {
+		rootDir = filepath.Dir(filePathPattern)
 	}
 
 	err := filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
@@ -61,16 +51,12 @@ func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, er
 				return fmt.Errorf("unable to get relative path of %q: %s", path, err)
 			}
 
-			candidate := relPath
-			if absPattern {
-				candidate = path
-			}
-			match, err := filepath.Match(filePathPattern, candidate)
+			match, err := filepath.Match(filePathPattern, relPath)
 			if err != nil {
 				return fmt.Errorf("unable to match %q: %s", filePathPattern, err)
 			}
 			if match {
-				results = append(results, candidate)
+				results = append(results, relPath)
 			}
 		}
 		return nil
@@ -84,19 +70,4 @@ func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, er
 
 	return results, nil
 
-}
-
-// staticPrefixDir returns the longest leading directory of pattern without glob meta characters.
-func staticPrefixDir(pattern string) string {
-	dir := filepath.Dir(pattern)
-	for strings.ContainsAny(dir, "*?[\\") {
-		parent := filepath.Dir(dir)
-		if parent == dir || parent == string(filepath.Separator) {
-			// meta in the first segment: keep the literal dir so Walk errors
-			// instead of scanning the whole filesystem
-			return filepath.Dir(pattern)
-		}
-		dir = parent
-	}
-	return dir
 }
