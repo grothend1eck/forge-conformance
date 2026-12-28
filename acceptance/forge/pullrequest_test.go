@@ -17,6 +17,7 @@ import (
 
 type update struct {
 	version, title, body             string
+	sourceBranch, targetBranch       string
 	autoMerge                        bool
 	deleteBranch, existingLabelsOnly bool
 	assignee, reviewer               string
@@ -27,6 +28,7 @@ func (p project) updateCLI(t *testing.T, change update) acceptance.CLI {
 	t.Helper()
 	cli := p.cli()
 	cli.Env = append(cli.Env, "VERSION="+change.version, "TITLE="+change.title, "BODY="+change.body,
+		"SOURCE_BRANCH="+change.sourceBranch, "TARGET_BRANCH="+change.targetBranch,
 		"AUTO_MERGE="+strconv.FormatBool(change.autoMerge),
 		"DELETE_BRANCH="+strconv.FormatBool(change.deleteBranch), "EXISTING_LABELS_ONLY="+strconv.FormatBool(change.existingLabelsOnly),
 		"ASSIGNEE="+change.assignee, "REVIEWER="+change.reviewer)
@@ -98,6 +100,31 @@ func checkUnchanged(t *testing.T, repo repository) {
 	require.False(t, report.Targets["version"].Changed)
 	require.Equal(t, before, repo.branches(t))
 	require.Empty(t, repo.requests(t))
+}
+
+type branchOverride struct {
+	repository
+	missingBranchError string // Some plugins skip the action instead.
+}
+
+var missingBranch = acceptance.Define("missing-request-branch", acceptance.Cases[branchOverride]{
+	"source": func(t *testing.T, r branchOverride) {
+		r.check(t, update{version: "v2", sourceBranch: "absent"})
+	},
+	"target": func(t *testing.T, r branchOverride) {
+		r.check(t, update{version: "v2", targetBranch: "absent"})
+	},
+})
+
+func (r branchOverride) check(t *testing.T, change update) {
+	t.Helper()
+	if r.missingBranchError != "" {
+		r.requireApplyError(t, change, r.missingBranchError)
+	} else {
+		r.run(t, "apply", change)
+	}
+	require.Equal(t, versionFile(change.version), r.file(t, workingBranch(r.baseBranch())))
+	require.Empty(t, r.requests(t))
 }
 
 func checkPublication(t *testing.T, repo repository) {

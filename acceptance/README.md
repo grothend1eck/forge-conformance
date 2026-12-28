@@ -4,6 +4,11 @@
 Docker. Each case gets its own repository. The anonymous read test makes
 its repository public inside the container. No forge credentials are needed.
 
+`UPDATECLI_ACCEPTANCE=containers make test-acceptance` also starts GitLab CE,
+as on pull requests. The CLI has the Developer role. The server starts once
+and creates a private project per case. Use `UPDATECLI_ACCEPTANCE=gitlab`
+and `ACCEPTANCE_PACKAGES=./acceptance/forge` to run GitLab alone.
+
 To repeat a case with the same binary:
 
 ```sh

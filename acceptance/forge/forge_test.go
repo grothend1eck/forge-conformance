@@ -4,16 +4,33 @@ package forge_test
 
 import (
 	"encoding/base64"
+	"os"
 	"testing"
 
 	"github.com/updatecli/updatecli/acceptance"
 )
 
 func TestForge(t *testing.T) {
-	acceptance.Suite{
+	suite := acceptance.Suite{
 		"gitea@gitea":   giteaInstance("gitea", giteaImage),
 		"gitea@forgejo": giteaInstance("forgejo", forgejoImage),
-	}.Run(t)
+		"gitlab":        gitLabInstance(),
+	}
+	target := os.Getenv("UPDATECLI_ACCEPTANCE")
+	for name, impl := range suite {
+		switch target {
+		case "", "local":
+			impl.Deferred = name == "gitlab"
+		case "containers":
+			impl.Deferred = false
+		case "gitlab":
+			impl.Deferred = name != target
+		default:
+			t.Fatalf("unknown acceptance environment %q", target)
+		}
+		suite[name] = impl
+	}
+	suite.Run(t)
 }
 
 type project struct {

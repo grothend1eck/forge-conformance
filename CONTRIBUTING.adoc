@@ -60,6 +60,7 @@ make test
 === Acceptance Tests
 
 `make test-acceptance` builds Updatecli and runs the same checks against Gitea and Forgejo in local Docker containers.
+Use `UPDATECLI_ACCEPTANCE=containers make test-acceptance` to include GitLab CE.
 See link:acceptance/README.md[Acceptance tests] to run one case or add a new implementation.
 
 === End to End (e2e) Tests

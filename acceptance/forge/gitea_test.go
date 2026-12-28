@@ -44,6 +44,7 @@ func giteaInstance(name, image string) acceptance.Implementation {
 		},
 		Capabilities: []acceptance.Binding{
 			publication.Bind(repo),
+			missingBranch.Bind(func(t *testing.T) branchOverride { return branchOverride{repository: s.newRepo(t)} }),
 			description.Bind(repo),
 			draftTitle.Bind(func(t *testing.T) draftRepository { return s.newRepo(t) }),
 			customDraftPrefix.Bind(protected),
@@ -64,7 +65,10 @@ func giteaInstance(name, image string) acceptance.Implementation {
 			anonymousRead.Bind(s.anonymous),
 			organizationLabels.Bind(s.organizationRepo),
 			checkout.Bind(func(t *testing.T) project { return s.newRepo(t).project }),
+			search.Gap(),
 			branches.Bind(func(t *testing.T) lookup { return s.newRepo(t).branchLookup() }),
+			branchAge.Gap(),
+			tagAge.Gap(),
 			latestTag.Bind(s.tagHistory),
 			tags.Bind(func(t *testing.T) lookup {
 				r := s.newRepo(t)

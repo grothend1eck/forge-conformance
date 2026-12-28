@@ -154,6 +154,8 @@ func lookupCases() acceptance.Cases[lookup] {
 var (
 	branches  = acceptance.Define("branches", lookupCases())
 	tags      = acceptance.Define("tags", tagCases())
+	branchAge = acceptance.Define("branch-age", acceptance.Cases[lookup]{"all-too-recent": checkCooldown})
+	tagAge    = acceptance.Define("tag-age", acceptance.Cases[lookup]{"all-too-recent": checkCooldown})
 	latestTag = acceptance.Define("latest-tag", acceptance.Cases[lookup]{
 		"over-100-tags": func(t *testing.T, l lookup) {
 			checkLookup(t, l)

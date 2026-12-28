@@ -1,143 +1,93 @@
 package mergerequest
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/reports"
-
 	utils "github.com/updatecli/updatecli/pkg/plugins/utils/action"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
 
 const gitlabRequestTimeout = 60 * time.Second
 
-// CreateAction opens a Merge Request on the GitLab server
-func (g *Gitlab) CreateAction(ctx context.Context, report *reports.Action, resetDescription bool) error {
+var draftTitlePrefixes = utils.DraftPrefixes{"Draft:", "[Draft]", "(Draft)"}
 
+// CreateAction opens or updates the merge request for the working branch.
+func (g *Gitlab) CreateAction(ctx context.Context, report *reports.Action, resetDescription bool) error {
 	ctx, cancel := context.WithTimeout(ctx, gitlabRequestTimeout)
 	defer cancel()
 
-	labelOptions := gitlab.LabelOptions(g.spec.Labels)
-
-	acceptMergeRequestOptions := &gitlab.AcceptMergeRequestOptions{
-		AutoMerge:                 &g.spec.AutoMerge,
-		MergeWhenPipelineSucceeds: &g.spec.AutoMerge, // Deprecated, kept for backward compatible clients
-		MergeCommitMessage:        g.spec.MergeCommitMessage,
-		SquashCommitMessage:       g.spec.SquashCommitMessage,
-		Squash:                    g.spec.Squash,
-		ShouldRemoveSourceBranch:  g.spec.RemoveSourceBranch,
-	}
-
-	var body string
-	title := report.Title
-
-	if len(g.spec.Title) > 0 {
-		title = g.spec.Title
-	}
-
-	// Check if a merge-request is already opened then exit early if it does.
-	existingMR, err := g.findExistingMR()
+	existing, err := g.findExistingMR(ctx)
 	if err != nil {
-		return fmt.Errorf("check if a mergerequest already exist: %s", err.Error())
+		return err
 	}
 
-	// If a mergerequest already exist, we update the report with the existing mergerequest
-	if existingMR != nil {
-		log.Debugln("GitLab mergerequest already exist, updating it")
-
-		mergedDescription := reports.MergeFromString(existingMR.Description, report.ToActionsString())
-		body, err = utils.GeneratePullRequestBody("", mergedDescription, utils.IsReportTruncated(existingMR.Description))
+	body := g.spec.Body
+	if body == "" {
+		actions := report.ToActionsString()
+		var previous string
+		if existing != nil && !resetDescription {
+			previous = existing.Description
+			actions = reports.MergeFromString(previous, actions)
+		}
+		body, err = utils.GeneratePullRequestBody("", actions, utils.IsReportTruncated(previous))
 		if err != nil {
-			log.Warningf("something went wrong while generating GitLab body: %s", err)
-			return fmt.Errorf("generate GitLab body: %s", err.Error())
+			return fmt.Errorf("generate GitLab body: %w", err)
 		}
-
-		report.Title = existingMR.Title
-		report.Link = existingMR.WebURL
-		report.Description = body
-
-		opts := &gitlab.UpdateMergeRequestOptions{
-			Description:        &body,
-			Title:              &title,
-			AssigneeIDs:        &g.spec.Assignees,
-			ReviewerIDs:        &g.spec.Reviewers,
-			Squash:             g.spec.Squash,
-			RemoveSourceBranch: g.spec.RemoveSourceBranch,
-			Labels:             &labelOptions,
-			AllowCollaboration: g.spec.AllowCollaboration,
-		}
-
-		_, _, err := g.client.MergeRequests.UpdateMergeRequest(
-			g.getPID(),
-			existingMR.IID,
-			opts,
-			gitlab.WithContext(ctx),
-		)
-
-		if err != nil {
-			log.Warningf("something went wrong updating gitlab merge request %s/%d: %s",
-				g.getPID(), existingMR.IID, err.Error())
-			return fmt.Errorf("update GitLab merge request: %s", err.Error())
-		}
-
-		// Set auto-merge to created Merge Request if enabled
-		// c.f. https://docs.gitlab.com/user/project/merge_requests/auto_merge/
-		if g.spec.AutoMerge {
-			if _, _, err = g.client.MergeRequests.AcceptMergeRequest(
-				g.getPID(),
-				existingMR.IID,
-				acceptMergeRequestOptions,
-				gitlab.WithRequestRetry(func(ctx context.Context, resp *http.Response, err error) (bool, error) {
-					if ctx.Err() != nil {
-						return false, ctx.Err()
-					}
-					if err != nil {
-						return false, err
-					}
-					if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusUnprocessableEntity {
-						return true, nil
-					}
-					return false, nil
-				}),
-			); err != nil {
-				return fmt.Errorf("set auto-merge on GitLab mergerequest: %v", err)
-			}
-		}
-
-		return nil
 	}
 
-	body, err = utils.GeneratePullRequestBody("", report.ToActionsString(), false)
+	title := cmp.Or(g.spec.Title, report.Title)
+	var mr *gitlab.MergeRequest
+	if existing == nil {
+		mr, err = g.createMergeRequest(ctx, title, body)
+	} else {
+		mr, err = g.updateMergeRequest(ctx, existing, title, body)
+	}
 	if err != nil {
-		log.Warningf("something went wrong while generating GitLab body: %s", err)
-		return fmt.Errorf("generate GitLab body: %s", err.Error())
+		return err
 	}
 
-	if len(g.spec.Body) > 0 {
-		body = g.spec.Body
+	report.Link = mr.WebURL
+	report.Title = mr.Title
+	report.Description = mr.Description
+	return g.enableAutoMerge(ctx, mr)
+}
+
+func (g *Gitlab) updateMergeRequest(ctx context.Context, existing *gitlab.BasicMergeRequest, title, body string) (*gitlab.MergeRequest, error) {
+	title = draftTitlePrefixes.Title(existing.Title, title, existing.Draft)
+	opts := &gitlab.UpdateMergeRequestOptions{
+		Title:              &title,
+		Description:        &body,
+		Squash:             g.spec.Squash,
+		RemoveSourceBranch: g.spec.RemoveSourceBranch,
+		AllowCollaboration: g.spec.AllowCollaboration,
+	}
+	opts.Labels = new(gitlab.LabelOptions(g.spec.Labels))
+	if g.spec.Assignees != nil {
+		opts.AssigneeIDs = &g.spec.Assignees
+	}
+	if g.spec.Reviewers != nil {
+		opts.ReviewerIDs = &g.spec.Reviewers
 	}
 
-	// Test that both sourceBranch and targetBranch exists on remote before creating a new one
-	ok, err := g.isRemoteBranchesExist()
+	mr, _, err := g.client.MergeRequests.UpdateMergeRequest(g.getPID(), existing.IID, opts, gitlab.WithContext(ctx))
 	if err != nil {
-		return fmt.Errorf("check if remote branches exist: %s", err.Error())
+		return nil, fmt.Errorf("update GitLab merge request !%d: %w", existing.IID, err)
 	}
+	return mr, nil
+}
 
-	/*
-				Due to the following scenario, Updatecli always tries to open a mergerequest
-					* A mergerequest has been "manually" closed via UI
-					* A previous Updatecli run failed during a mergerequest creation for example due to network issues
-
-		isPullRequestExist
-				Therefore we always try to open a mergerequest, we don't consider being an error if all conditions are not met
-				such as missing remote branches.
-	*/
-	if !ok {
-		return fmt.Errorf("remote branches %q and %q do not exist, we can't open a mergerequest", g.SourceBranch, g.TargetBranch)
+func (g *Gitlab) createMergeRequest(ctx context.Context, title, body string) (*gitlab.MergeRequest, error) {
+	if err := g.checkRemoteBranches(ctx); err != nil {
+		return nil, err
 	}
 
 	opts := &gitlab.CreateMergeRequestOptions{
@@ -149,68 +99,35 @@ func (g *Gitlab) CreateAction(ctx context.Context, report *reports.Action, reset
 		ReviewerIDs:        &g.spec.Reviewers,
 		Squash:             g.spec.Squash,
 		RemoveSourceBranch: g.spec.RemoveSourceBranch,
-		Labels:             &labelOptions,
+		Labels:             new(gitlab.LabelOptions(g.spec.Labels)),
 		AllowCollaboration: g.spec.AllowCollaboration,
 	}
 
-	log.Debugf("Title:\t%q\nBody:\t%v\nSource branch:\t%q\nTarget branch:\t%q\n",
-		title,
-		body,
-		g.SourceBranch,
-		g.TargetBranch)
-
-	mr, resp, err := g.client.MergeRequests.CreateMergeRequest(
-		g.getPID(),
-		opts,
-		gitlab.WithContext(ctx),
-	)
-
-	if err != nil {
-		if resp != nil {
-			log.Debugf("HTTP Response:\n\tReturn code: %d\n\n", resp.StatusCode)
+	// GitLab can list a newly pushed branch before the merge request validator
+	// sees it. Retry only an explicit rejection, never an ambiguous write.
+	for delay := 200 * time.Millisecond; ; delay *= 2 {
+		mr, _, err := g.client.MergeRequests.CreateMergeRequest(g.getPID(), opts, gitlab.WithContext(ctx))
+		if err == nil {
+			log.Infof("GitLab merge request opened at %s", mr.WebURL)
+			return mr, nil
 		}
-
-		return fmt.Errorf("create GitLab mergerequest: %v", err)
-	}
-
-	report.Link = mr.WebURL
-	report.Title = mr.Title
-	report.Description = mr.Description
-
-	// Set auto-merge to created Merge Request if enabled
-	// c.f. https://docs.gitlab.com/user/project/merge_requests/auto_merge/
-	if g.spec.AutoMerge {
-		if _, _, err = g.client.MergeRequests.AcceptMergeRequest(
-			g.getPID(),
-			mr.IID,
-			acceptMergeRequestOptions,
-
-			// client-go provides retries on rate limit (429) and server (>= 500) errors by default.
-			//
-			// But Method Not Allowed (405) and Unprocessable Content (422) errors will be returned
-			// when AcceptMergeRequest is called immediately after CreateMergeRequest.
-			//
-			// c.f. https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request
-			//
-			// Therefore, add a retryable status code only for AcceptMergeRequest calls
-			gitlab.WithRequestRetry(func(ctx context.Context, resp *http.Response, err error) (bool, error) {
-				if ctx.Err() != nil {
-					return false, ctx.Err()
-				}
-				if err != nil {
-					return false, err
-				}
-				if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusUnprocessableEntity {
-					return true, nil
-				}
-				return false, nil
-			}),
-		); err != nil {
-			return fmt.Errorf("set auto-merge on GitLab mergerequest: %v", err)
+		if delay > time.Second || !sourceBranchMissing(err) {
+			return nil, fmt.Errorf("create GitLab merge request: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
 		}
 	}
+}
 
-	log.Infof("GitLab mergerequest successfully opened on %q", mr.WebURL)
-
-	return nil
+func sourceBranchMissing(err error) bool {
+	response, ok := errors.AsType[*gitlab.ErrorResponse](err)
+	if !ok || !response.HasStatusCode(http.StatusBadRequest) {
+		return false
+	}
+	var body struct{ Message map[string][]string }
+	return json.Unmarshal(response.Body, &body) == nil && len(body.Message) == 1 &&
+		slices.Equal(body.Message["source_branch"], []string{"does not exist"})
 }

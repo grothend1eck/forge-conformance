@@ -1,0 +1,18 @@
+name: Read each matching branch
+scms:
+  origin:
+    kind: '{{ requiredEnv "FORGE" }}search'
+    spec:
+      group: '{{ requiredEnv "OWNER" }}'
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      username: '{{ requiredEnv "FORGE_USER" }}'
+      token: '{{ requiredEnv "FORGE_TOKEN" }}'
+      search: '{{ requiredEnv "SEARCH" }}'
+      branch: '{{ requiredEnv "MATCH" }}'
+      limit: {{ requiredEnv "LIMIT" }}
+sources:
+  current:
+    kind: file
+    scmid: origin
+    spec:
+      file: version.yaml

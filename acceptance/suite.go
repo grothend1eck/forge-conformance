@@ -59,6 +59,7 @@ type Implementation struct {
 	Start         func(*testing.T) // Once per implementation.
 	ParallelCases bool
 	Capabilities  []Binding
+	Deferred      bool // Validate the bindings but run them in another job.
 }
 
 type Suite map[string]Implementation
@@ -125,6 +126,10 @@ func (impl Implementation) plan(t *testing.T, name string, missing map[string]bo
 		for _, test := range b.tests {
 			if !validName.MatchString(test.name) {
 				t.Fatalf("%s: invalid case %q", id, test.name)
+			}
+			if impl.Deferred {
+				t.Attr("acceptance.deferred", id+"/"+test.name)
+				continue
 			}
 			t.Attr("acceptance.expect", id+"/"+test.name)
 			tests = append(tests, testCase{b.name + "/" + test.name, test.run})

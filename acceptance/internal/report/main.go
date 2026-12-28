@@ -19,6 +19,7 @@ import (
 
 const (
 	expectedCase = "expect"
+	deferred     = "deferred"
 	testPassed   = "pass"
 )
 
@@ -36,6 +37,7 @@ type run struct {
 
 var states = map[string]string{
 	expectedCase: "selected",
+	deferred:     "deferred",
 	"gap":        "gap",
 	"na":         "N/A",
 	"untested":   "untested",
@@ -77,7 +79,7 @@ func read(r io.Reader, verbose bool) (run, error) {
 				continue
 			}
 			parts := strings.Split(e.Value, "/")
-			hasCase := state == expectedCase
+			hasCase := state == expectedCase || state == deferred
 			if states[state] == "" || len(parts) < 2 || len(parts) > 3 || (len(parts) == 3) != hasCase {
 				return data, fmt.Errorf("invalid declaration: %s %s", e.Key, e.Value)
 			}
@@ -158,10 +160,15 @@ func (m matrix) print(w io.Writer, suite string) {
 	summary := strings.TrimPrefix(path.Base(suite), "Test")
 	for _, name := range providers {
 		var passed, total int
+		var isDeferred bool
 		for _, row := range m {
 			c := row[name]
 			passed += c.passed
 			total += c.total
+			isDeferred = isDeferred || c.state == deferred
+		}
+		if total == 0 && isDeferred {
+			continue
 		}
 		label := short(name)
 		if label == "" || uses[label] > 1 {
@@ -175,6 +182,9 @@ func (m matrix) print(w io.Writer, suite string) {
 		if passed < total {
 			summary += fmt.Sprintf("/%d", total)
 		}
+	}
+	if len(names) == 0 {
+		return
 	}
 	fmt.Fprintf(w, "\n<details>\n<summary>%s</summary>\n\n", html.EscapeString(summary))
 	fmt.Fprintln(w, "| Capability | "+strings.Join(labels, " | ")+" |")

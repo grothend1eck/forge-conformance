@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Test environment
+        type: choice
+        options: [containers, local, gitlab]
+        default: containers
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -15,11 +21,12 @@ permissions:
 
 jobs:
   acceptance:
-    name: Gitea and Forgejo
+    name: CLI and containers
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       ACCEPTANCE_PACKAGES: ./acceptance/...
+      UPDATECLI_ACCEPTANCE: ${{ inputs.target || 'containers' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -13,6 +13,7 @@ func TestReport(t *testing.T) {
 {"Action":"attr","Package":"files","Test":"TestWrite","Key":"acceptance.gap","Value":"yaml/append"}
 {"Action":"attr","Package":"files","Test":"TestWrite","Key":"acceptance.na","Value":"yaml/format"}
 {"Action":"attr","Package":"files","Test":"TestWrite","Key":"acceptance.untested","Value":"yaml/delete"}
+{"Action":"attr","Package":"files","Test":"TestWrite","Key":"acceptance.deferred","Value":"remote/write/source"}
 {"Action":"run","Package":"files","Test":"TestWrite/yaml/write/source"}
 {"Action":"pass","Package":"files","Test":"TestWrite/yaml/write/source"}
 {"Action":"pass","Package":"files","Time":"2026-01-01T10:01:02.173Z"}`
@@ -56,6 +57,7 @@ func TestMatrix(t *testing.T) {
 	m := matrix{"write": {
 		"client@local": {passed: 1, total: 1},
 		"local":        {state: "gap"},
+		"remote":       {state: deferred},
 	}}
 	var out strings.Builder
 	m.print(&out, "files/TestWrite")
