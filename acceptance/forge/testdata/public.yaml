@@ -1,0 +1,66 @@
+name: Read a public repository
+sources:
+  latest: &latest
+    kind: '{{ requiredEnv "FORGE" }}/tag'
+    spec: &repo
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      owner: '{{ requiredEnv "OWNER" }}'
+      repository: '{{ requiredEnv "REPOSITORY" }}'
+  mirror: *latest
+  tag:
+    kind: '{{ requiredEnv "FORGE" }}/tag'
+    spec:
+      <<: *repo
+      versionfilter: {kind: semver, pattern: "~1"}
+  release:
+    kind: '{{ requiredEnv "FORGE" }}/release'
+    spec:
+      <<: *repo
+      versionfilter: {kind: semver, pattern: "~1.9"}
+  branch:
+    kind: '{{ requiredEnv "FORGE" }}/branch'
+    spec: {<<: *repo, branch: main}
+  readme: &readme
+    kind: file
+    scmid: origin
+    spec: {file: README.md}
+  version: &version
+    kind: file
+    scmid: origin
+    spec: {file: version.yaml}
+
+scms:
+  origin:
+    kind: '{{ requiredEnv "FORGE" }}'
+    spec: {<<: *repo, branch: '{{ requiredEnv "BRANCH" }}'}
+
+conditions:
+  branch:
+    kind: '{{ requiredEnv "FORGE" }}/branch'
+    sourceid: branch
+    spec: *repo
+  main:
+    kind: '{{ requiredEnv "FORGE" }}/branch'
+    disablesourceinput: true
+    spec: {<<: *repo, branch: main}
+  tag: {<<: *latest, sourceid: tag}
+  latest: {<<: *latest, sourceid: latest}
+  missing:
+    kind: '{{ requiredEnv "FORGE" }}/tag'
+    disablesourceinput: true
+    failwhen: true
+    spec: {<<: *repo, tag: "0.0.35"}
+  release:
+    kind: '{{ requiredEnv "FORGE" }}/release'
+    sourceid: release
+    spec: *repo
+  explicit:
+    kind: '{{ requiredEnv "FORGE" }}/release'
+    disablesourceinput: true
+    spec: {<<: *repo, tag: v1.10.0}
+  readme: {<<: *readme, sourceid: readme}
+  version: {<<: *version, sourceid: version}
+
+targets:
+  readme: {<<: *readme, sourceid: readme, name: Keep the readme}
+  version: {<<: *version, sourceid: version, name: Keep the version}

@@ -1,0 +1,44 @@
+name: Select and check a reference
+sources:
+  selected:
+    kind: '{{ requiredEnv "KIND" }}'
+    spec:
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      owner: '{{ requiredEnv "OWNER" }}'
+      repository: '{{ requiredEnv "REPOSITORY" }}'
+      token: '{{ requiredEnv "FORGE_TOKEN" }}'
+      #{{ with env "FILTER" }}
+      versionfilter:
+        kind: '{{ . }}'
+        pattern: '{{ requiredEnv "PATTERN" }}'
+      #{{ end }}
+conditions:
+  from-source:
+    kind: '{{ requiredEnv "KIND" }}'
+    sourceid: selected
+    spec: &repository
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      owner: '{{ requiredEnv "OWNER" }}'
+      repository: '{{ requiredEnv "REPOSITORY" }}'
+      token: '{{ requiredEnv "FORGE_TOKEN" }}'
+  explicit:
+    kind: '{{ requiredEnv "KIND" }}'
+    disablesourceinput: true
+    spec:
+      <<: *repository
+      {{ if hasSuffix "/branch" (env "KIND") }}branch{{ else }}tag{{ end }}: '{{ requiredEnv "OTHER" }}'
+  absent:
+    kind: '{{ requiredEnv "KIND" }}'
+    disablesourceinput: true
+    failwhen: true
+    spec:
+      <<: *repository
+      {{ if hasSuffix "/branch" (env "KIND") }}branch{{ else }}tag{{ end }}: missing
+targets:
+  selected:
+    name: Save selected reference
+    kind: file
+    sourceid: selected
+    spec:
+      file: SELECTED
+      forcecreate: true

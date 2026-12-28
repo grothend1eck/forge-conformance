@@ -1,0 +1,18 @@
+name: Look up a reference
+sources:
+  selected:
+    kind: '{{ requiredEnv "KIND" }}'
+    spec:
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      owner: '{{ requiredEnv "OWNER" }}'
+      repository: '{{ requiredEnv "REPOSITORY" }}'
+      token: '{{ requiredEnv "FORGE_TOKEN" }}'
+      #{{ with env "FILTER" }}
+      versionfilter:
+        kind: '{{ . }}'
+        pattern: '{{ requiredEnv "PATTERN" }}'
+      #{{ end }}
+      #{{ with env "MINIMUM_AGE" }}
+      age:
+        minimum: '{{ . }}'
+      #{{ end }}

@@ -1022,6 +1022,51 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestNewReportsMissingSCMs(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "updatecli.yaml")
+	err := os.WriteFile(filename, []byte(`
+sources:
+  version:
+    kind: file
+    scmid: upstream
+conditions:
+  check:
+    kind: file
+    scmID: checks
+targets:
+  update:
+    kind: file
+    scmid: repo
+---
+scms:
+  repo:
+    kind: git
+    spec:
+      url: https://example.com/repo.git
+sources:
+  version:
+    kind: file
+    scmid: repo
+`), 0600)
+	require.NoError(t, err)
+
+	var report SchemaReport
+	configs, err := New(Option{
+		ManifestFile:   filename,
+		ValidateSchema: true,
+		OnSchemaProblem: func(p SchemaProblem) {
+			report.Problems = append(report.Problems, p)
+		},
+	}, ManifestOptions{}, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, configs, 2)
+	assertProblems(t, []string{
+		`sources.version.scmid: unknown scm "upstream"`,
+		`conditions.check.scmID: unknown scm "checks"`,
+		`targets.update.scmid: unknown scm "repo"`,
+	}, report.Errors(), "error")
+}
+
 func TestNewManifestIDAndDependsOn(t *testing.T) {
 	t.Parallel()
 
@@ -1068,4 +1113,47 @@ labels:
 
 	require.Empty(t, got[0].Spec.ID)
 	require.NotEmpty(t, got[0].ManifestID())
+}
+
+// TestNewKeepsAutodiscoveryOnLabelMismatch checks that an autodiscovery manifest not matching the label filter
+// still runs its autodiscovery, whose generated pipelines are filtered later, without its own sources and targets.
+func TestNewKeepsAutodiscoveryOnLabelMismatch(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	manifestPath := filepath.Join(tempDir, "updatecli.yaml")
+
+	err := os.WriteFile(manifestPath, []byte(`
+name: Autodiscovery manifest
+pipelineid: autodiscovery-manifest
+sources:
+  default:
+    kind: shell
+    spec:
+      command: echo 1.0.0
+targets:
+  default:
+    kind: shell
+    disablesourceinput: true
+    spec:
+      command: echo done
+autodiscovery:
+  crawlers:
+    golang:
+`), 0600)
+	require.NoError(t, err)
+
+	got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, map[string]string{"updatecli.io/autodiscovery": "golang"})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+
+	assert.NotNil(t, got[0].Spec.AutoDiscovery.Crawlers)
+	assert.Empty(t, got[0].Spec.Sources)
+	assert.Empty(t, got[0].Spec.Targets)
+
+	got, err = New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Len(t, got[0].Spec.Sources, 1)
+	assert.Len(t, got[0].Spec.Targets, 1)
 }
