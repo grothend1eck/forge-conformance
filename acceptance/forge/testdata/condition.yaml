@@ -1,0 +1,13 @@
+name: Check a reference
+conditions:
+  exists:
+    kind: '{{ requiredEnv "KIND" }}'
+    disablesourceinput: true
+    spec:
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      owner: '{{ requiredEnv "OWNER" }}'
+      repository: '{{ requiredEnv "REPOSITORY" }}'
+      token: '{{ requiredEnv "FORGE_TOKEN" }}'
+      #{{ with env "OTHER" }}
+      {{ if hasSuffix "/branch" (env "KIND") }}branch{{ else }}tag{{ end }}: '{{ . }}'
+      #{{ end }}

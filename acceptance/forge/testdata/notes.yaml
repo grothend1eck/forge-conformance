@@ -1,0 +1,20 @@
+name: Update the app and collect its release notes
+sources:
+  latest:
+    kind: '{{ requiredEnv "KIND" }}'
+    spec:
+      url: '{{ requiredEnv "FORGE_URL" }}'
+      owner: '{{ requiredEnv "OWNER" }}'
+      repository: '{{ requiredEnv "REPOSITORY" }}'
+      token: '{{ requiredEnv "FORGE_TOKEN" }}'
+      versionfilter:
+        kind: semver
+        pattern: '{{ requiredEnv "PATTERN" }}'
+targets:
+  version:
+    name: Update the app version
+    kind: yaml
+    sourceid: latest
+    spec:
+      file: app.yaml
+      key: $.version

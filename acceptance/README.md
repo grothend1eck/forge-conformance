@@ -1,39 +1,43 @@
 # Acceptance tests
 
-The tests run a built Updatecli binary through its public commands. To run
-the shared runner's local YAML test, from the repository root:
+`make test-acceptance` builds Updatecli and starts Gitea and Forgejo in
+Docker. Each case gets its own repository. The anonymous read test makes
+its repository public inside the container. No forge credentials are needed.
+
+To repeat a case with the same binary:
 
 ```sh
-mkdir -p bin
-go build -o bin/updatecli .
-UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance -count=1 ./acceptance/internal/cli
+UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance -count=1 \
+  -run '^TestForge$/^gitea@forgejo$/^draft-title$/^custom$' ./acceptance/forge
 ```
 
-[`internal/cli`](internal/cli) gives each test a working directory and home.
-Use `Run` for commands, file trees and compose runs. `Pipeline` is a shortcut
-for one manifest. Pass fixture variables explicitly, including `PATH` if
-the test supplies a tool of its own. The runner's proxy catches unexpected
-HTTP(S) from clients that use it; it isn't a network sandbox. The
-[local tests](internal/cli/runner_test.go) need no forge or hosted credentials.
+## Adding a check
 
-The [forge suite](forge/README.md) adds disposable servers and checks their
-state with Git and the forge API.
+* **Regression:** add an example to the relevant [cases](forge/pullrequest_test.go).
+  Every implementation bound to them runs it.
+* **Capability:** use `acceptance.Define` and bind a fixture constructor
+  in each [adapter](forge/gitea_test.go). Each case gets its own fixture.
+* **Implementation:** add an entry to [TestForge](forge/forge_test.go). `Start` runs once.
+  Enable `ParallelCases` only if the fixtures are independent.
+* **Family:** add a package under `acceptance/` with one `Suite` per
+  group of implementations. Use `//go:build acceptance` for CLI and Docker tests.
+  The PR job runs `./acceptance/...`.
 
-Put a regression beside the behavior it protects. If the bug needs a real
-service to reproduce, add a case to that capability. If a Go function alone
-can reproduce it, keep the test and any minimized fuzz input in its package.
+Use `Gap()` if the provider supports a feature Updatecli lacks,
+`NotApplicable()` if the provider has no equivalent, and `Untested()` if
+an implementation still needs a test.
 
-Families that compare multiple implementations can use
-[`internal/conformance`](internal/conformance). A profile supplies one
-fixture and a list of named capability functions. A file-only or single-tool
-test can use `testing.T` and the CLI runner directly.
+CI discovers the cases before starting any services. Expand a suite in
+the job summary to see its capabilities. Missing bindings, skipped cases
+and failed setup or cleanup fail the job.
 
-CI runs an additional check against the native GoReleaser snapshot: an
-incompatible manifest must leave the target unchanged, while a compatible one
-can edit it. To run that check locally, use a full checkout with a reachable
-version tag and the GoReleaser version pinned in the workflow:
+## Fuzzing
+
+Fuzz pure Go functions in their own packages. When plugins implement
+the same rule, pass each one to a [shared property](forge/draft.go).
+Use `f.Attr("capability", "forge/draft-title")` to identify the check.
+`go test` replays the seeds on PRs. For a longer run:
 
 ```sh
-GOVERSION="$(go version)" goreleaser build --snapshot --clean --single-target --output "$PWD/bin/updatecli"
-UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance,candidate -count=1 ./acceptance/internal/cli
+go test -run '^$' -fuzz '^FuzzDraftTitle$' -fuzztime=1m ./pkg/plugins/resources/gitea/pullrequest
 ```
