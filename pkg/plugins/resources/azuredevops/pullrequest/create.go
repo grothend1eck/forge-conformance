@@ -140,7 +140,7 @@ func (a *AzureDevOps) pullRequestBody(existingDescription string, report *report
 
 	if resetBody {
 		log.Debugf("Resetting pull request description with new report")
-		return utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString(), false)
+		return utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString())
 	}
 
 	log.Debugf("Merging pull request description with new report")
@@ -152,8 +152,8 @@ func (a *AzureDevOps) pullRequestBody(existingDescription string, report *report
 			return "", err
 		}
 
-		return utils.GeneratePullRequestBodyMarkdown("", mergedDescription, utils.IsReportTruncated(existingDescription))
+		return utils.GeneratePullRequestBodyMarkdown("", mergedDescription)
 	}
 
-	return utils.GeneratePullRequestBodyMarkdown("", actionsMarkdown, false)
+	return utils.GeneratePullRequestBodyMarkdown("", actionsMarkdown)
 }

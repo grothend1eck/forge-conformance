@@ -68,7 +68,7 @@ func (gt *GitTag) Source(_ context.Context, pathResolver pathresolver.Resolver, 
 	}
 
 	resultSource.Information = name
-	if gt.spec.Key == keyHash {
+	if gt.spec.Key == "hash" {
 		resultSource.Information = hash
 	}
 

@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-func stringPointer(value string) *string { return &value }
-
 type DataSet []Data
 
 type Data struct {
@@ -27,7 +25,7 @@ var (
 			ExpectedBody:   "",
 			ExpectedTitle:  "Bump updatecli version",
 			Commit: Commit{
-				Type:       stringPointer("chore"),
+				Type:       "chore",
 				Scope:      "deps",
 				HideCredit: true,
 			},
@@ -47,7 +45,7 @@ var (
 			ExpectedBody:   "",
 			ExpectedTitle:  "Bump updatecli version",
 			Commit: Commit{
-				Type:       stringPointer("chore"),
+				Type:       "chore",
 				HideCredit: true,
 			},
 		},
@@ -58,7 +56,7 @@ var (
 			ExpectedBody:   "",
 			ExpectedTitle:  "Bump updatecli version",
 			Commit: Commit{
-				Type:       stringPointer("chore"),
+				Type:       "chore",
 				Footers:    "BREAKING CHANGE",
 				HideCredit: true,
 			},
@@ -70,7 +68,7 @@ var (
 			ExpectedBody:   "... aaaaaaaaaaaaa",
 			ExpectedTitle:  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...",
 			Commit: Commit{
-				Type:       stringPointer("chore"),
+				Type:       "chore",
 				Footers:    "BREAKING CHANGE",
 				HideCredit: true,
 			},
@@ -82,7 +80,7 @@ var (
 			ExpectedBody:   "... aaaaaaaaaaaaa",
 			ExpectedTitle:  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...",
 			Commit: Commit{
-				Type:       stringPointer("chore"),
+				Type:       "chore",
 				HideCredit: true,
 			},
 		},
@@ -93,7 +91,7 @@ var (
 			ExpectedBody:   "",
 			ExpectedTitle:  "",
 			Commit: Commit{
-				Type:       stringPointer("chore"),
+				Type:       "chore",
 				HideCredit: true,
 			},
 		},
