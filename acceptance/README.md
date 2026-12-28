@@ -46,3 +46,9 @@ Use `f.Attr("capability", "forge/draft-title")` to identify the check.
 ```sh
 go test -run '^$' -fuzz '^FuzzDraftTitle$' -fuzztime=1m ./pkg/plugins/resources/gitea/pullrequest
 ```
+
+The [nightly workflow](../.github/workflows/fuzz.yaml) splits targets across
+up to eight runners. Set `f.Attr("capability", "family/feature")` in the
+shared property to group its targets in the summary. On failure, run the
+commands in the summary from the repo root. Commit the minimized input under
+the package's `testdata/fuzz/` to replay it on every PR.
