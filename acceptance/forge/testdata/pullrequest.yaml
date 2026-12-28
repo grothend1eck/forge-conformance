@@ -35,7 +35,7 @@ actions:
       targetbranch: '{{ . }}'
       #{{ end }}
       #{{ with env "BODY" }}
-      body: '{{ . }}'
+      {{ if eq (env "FORGE") "github" }}description{{ else }}body{{ end }}: '{{ . }}'
       #{{ end }}
       #{{ with env "LABELS" }}
       labels: {{ . }}
@@ -55,9 +55,13 @@ actions:
       removesourcebranch: true
       #{{ end }}
       #{{ else }}
+      #{{ if eq (env "FORGE") "gitea" }}
       url: '{{ requiredEnv "FORGE_URL" }}'
       owner: '{{ requiredEnv "OWNER" }}'
       repository: '{{ requiredEnv "REPOSITORY" }}'
+      #{{ else }}
+      draft: {{ requiredEnv "DRAFT" }}
+      #{{ end }}
       merge:
         strategy: '{{ if eq (env "AUTO_MERGE") "true" }}auto{{ else }}manual{{ end }}'
         #{{ if eq (env "DELETE_BRANCH") "true" }}

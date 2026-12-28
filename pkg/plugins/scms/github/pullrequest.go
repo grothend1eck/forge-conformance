@@ -69,6 +69,7 @@ type PullRequestApi struct {
 	HeadRefName  string
 	HeadRefOid   string
 	ID           string
+	IsDraft      bool
 	State        string
 	Title        string
 	Url          string
@@ -87,6 +88,7 @@ type MergeSpec struct {
 	//   * "client" merges the pull request through the GitHub API, without GitHub auto-merge.
 	//   * "auto" enables GitHub auto-merge, which requires branch protection rules on the repository.
 	//   * "manual" and empty never merge the pull request.
+	//   * Both "auto" and "client" skip draft pull requests.
 	//
 	Strategy string `yaml:",omitempty"`
 	// "after" defines how long the pull request must stay open before Updatecli merges it.
@@ -489,13 +491,11 @@ func (p *PullRequest) CreateAction(ctx context.Context, report *reports.Action, 
 		return nil
 	}
 
+	err = p.updatePullRequest(ctx, 0)
 	report.Link = p.remotePullRequest.Url
 	report.Title = p.remotePullRequest.Title
 	report.Description = p.remotePullRequest.Body
-
-	// Once the remote Pull Request exists, we can than update it with additional information such as
-	// tags,assignee,etc.
-	if err := p.updatePullRequest(ctx, 0); err != nil {
+	if err != nil {
 		return err
 	}
 
@@ -727,7 +727,8 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, retry int) error {
 		return fmt.Errorf("updating pull request: %w", err)
 	}
 
-	log.Infof("\nPull Request available at:\n\n\t%s\n\n", mutation.UpdatePullRequest.PullRequest.Url)
+	p.remotePullRequest = mutation.UpdatePullRequest.PullRequest
+	log.Infof("\nPull Request available at:\n\n\t%s\n\n", p.remotePullRequest.Url)
 
 	return nil
 }
@@ -743,6 +744,9 @@ func (p *PullRequest) labelRepository() (id, owner, name string) {
 
 // EnablePullRequestAutoMerge updates an existing pullrequest with the flag automerge
 func (p *PullRequest) EnablePullRequestAutoMerge(ctx context.Context, retry int) error {
+	if p.remotePullRequest.IsDraft {
+		return nil
+	}
 
 	rateLimit, err := queryRateLimit(p.gh.client, ctx)
 	if err != nil {
@@ -805,6 +809,9 @@ func (p *PullRequest) EnablePullRequestAutoMerge(ctx context.Context, retry int)
 // this method performs the merge immediately without requiring any repository-level settings.
 // The merge will fail if the pull request is not in a mergeable state (e.g. has unresolved conflicts or pending required checks).
 func (p *PullRequest) MergePullRequest(retry int) error {
+	if p.remotePullRequest.IsDraft {
+		return nil
+	}
 
 	ctx := context.Background()
 

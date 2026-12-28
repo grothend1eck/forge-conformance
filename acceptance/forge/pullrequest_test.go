@@ -18,7 +18,7 @@ import (
 type update struct {
 	version, title, body             string
 	sourceBranch, targetBranch       string
-	autoMerge                        bool
+	autoMerge, draft                 bool
 	deleteBranch, existingLabelsOnly bool
 	assignee, reviewer               string
 	labels                           []string
@@ -29,7 +29,7 @@ func (p project) updateCLI(t *testing.T, change update) acceptance.CLI {
 	cli := p.cli()
 	cli.Env = append(cli.Env, "VERSION="+change.version, "TITLE="+change.title, "BODY="+change.body,
 		"SOURCE_BRANCH="+change.sourceBranch, "TARGET_BRANCH="+change.targetBranch,
-		"AUTO_MERGE="+strconv.FormatBool(change.autoMerge),
+		"AUTO_MERGE="+strconv.FormatBool(change.autoMerge), "DRAFT="+strconv.FormatBool(change.draft),
 		"DELETE_BRANCH="+strconv.FormatBool(change.deleteBranch), "EXISTING_LABELS_ONLY="+strconv.FormatBool(change.existingLabelsOnly),
 		"ASSIGNEE="+change.assignee, "REVIEWER="+change.reviewer)
 	if len(change.labels) > 0 {

@@ -16,6 +16,30 @@ UPDATECLI_BIN="$PWD/bin/updatecli" go test -tags=acceptance -count=1 \
   -run '^TestForge$/^gitea@forgejo$/^draft-title$/^custom$' ./acceptance/forge
 ```
 
+## GitHub sandbox
+
+The optional GitHub job writes only to a standalone `acceptance-github`
+repository under the same owner. Each case creates its own base branch.
+Cleanup closes open test PRs and removes their branches. Closed PRs remain
+visible. Inspect leftover branches after an interrupted run before retrying.
+
+1. Initialize `main`, disable Actions and enable auto-merge in the sandbox.
+   Restrict updates and deletions on `main`. Require the `acceptance/ci`
+   status on `acc-*`, allowing branch creation and deletion. Give the
+   test App no bypass. Keep the `bug`, `documentation` and `enhancement` labels.
+2. Install a dedicated GitHub App on that repository only. Grant read/write
+   access to contents, pull requests and commit statuses.
+3. Restrict the source repository's `github-acceptance` environment to
+   `main`. Store `ACCEPTANCE_GITHUB_PRIVATE_KEY` as an environment secret.
+   Set `ACCEPTANCE_GITHUB_CLIENT_ID` as a repository variable to enable
+   the scheduled job. For a manual run, select `github` on `main`.
+
+Set the repository variable `ACCEPTANCE_GITHUB_REVIEWER` to the login of a
+consenting collaborator to exercise review requests and assignments.
+Otherwise those capabilities are marked untested.
+
+The sandbox job runs only on `main`.
+
 ## Adding a check
 
 * **Regression:** add an example to the relevant [cases](forge/pullrequest_test.go).

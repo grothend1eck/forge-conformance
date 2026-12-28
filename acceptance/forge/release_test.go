@@ -13,13 +13,20 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/result"
 )
 
+func (p project) releaseKind() string {
+	if p.kind == "github" {
+		return "githubrelease"
+	}
+	return p.kind + "/release"
+}
+
 func (p project) releaseLookup(t *testing.T, createRelease func(*testing.T, string)) lookup {
 	t.Helper()
 	// A backport published last must not win a semantic version comparison.
 	for _, tag := range []string{"v1.8.0", "v1.10.0", "v2.0.0", "v1.9.0"} {
 		createRelease(t, tag)
 	}
-	return lookup{project: p, kind: p.kind + "/release", filter: "semver", pattern: "~1", want: "v1.10.0", other: "v1.9.0"}
+	return lookup{project: p, kind: p.releaseKind(), filter: "semver", pattern: "~1", want: "v1.10.0", other: "v1.9.0"}
 }
 
 var releases = acceptance.Define("releases", releaseCases())
@@ -53,13 +60,18 @@ var releaseTypes = acceptance.Define("release-types", acceptance.Cases[project]{
 
 var emptyReleases = acceptance.Define("empty-releases", acceptance.Cases[project]{
 	"no-published-release": func(t *testing.T, p project) {
-		l := lookup{project: p, kind: p.kind + "/release", filter: "semver", pattern: "~1"}
-		checkSourceFailure(t, l.cli())
-		l.filter, l.pattern = "", ""
-		checkSourceFailure(t, l.cli())
-		for _, tag := range []string{"v1.10.0", ""} {
+		l := lookup{project: p, kind: p.releaseKind(), filter: "semver", pattern: "~1"}
+		published := func(tag string) acceptance.CLI {
 			l.other = tag
-			check := l.cli().Pipeline(t, "diff", "testdata/condition.yaml").Conditions["exists"]
+			cli := l.cli()
+			cli.Env = append(cli.Env, "PUBLISHED_ONLY=true")
+			return cli
+		}
+		checkSourceFailure(t, published(""))
+		l.filter, l.pattern = "", ""
+		checkSourceFailure(t, published(""))
+		for _, tag := range []string{"v1.10.0", ""} {
+			check := published(tag).Pipeline(t, "diff", "testdata/condition.yaml").Conditions["exists"]
 			require.NotNil(t, check)
 			require.False(t, check.Pass)
 		}

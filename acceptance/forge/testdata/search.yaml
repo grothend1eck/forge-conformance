@@ -3,7 +3,9 @@ scms:
   origin:
     kind: '{{ requiredEnv "FORGE" }}search'
     spec:
+      #{{ if eq (env "FORGE") "gitlab" }}
       group: '{{ requiredEnv "OWNER" }}'
+      #{{ end }}
       url: '{{ requiredEnv "FORGE_URL" }}'
       username: '{{ requiredEnv "FORGE_USER" }}'
       token: '{{ requiredEnv "FORGE_TOKEN" }}'
