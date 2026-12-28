@@ -91,7 +91,8 @@ func (gt *GitTag) listRemoteDirectoryTags(directory string, tagAge age.Spec, pat
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("cloning repository: %w", err)
 		}
-	} else if gt.spec.Path != "" {
+	}
+	if gt.spec.Path != "" {
 		gt.directory = pathResolver.JoinManifest(gt.spec.Path)
 	}
 

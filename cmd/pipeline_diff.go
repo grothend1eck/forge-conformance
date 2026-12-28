@@ -61,7 +61,6 @@ func init() {
 	addDisableChangelogFlag(pipelineDiffCmd, &disableChangelog)
 	addValidateSchemaFlag(pipelineDiffCmd, &validateSchema)
 	addRelativePathsFlag(pipelineDiffCmd, &relativePaths)
-	addLocalCheckoutFlag(pipelineDiffCmd)
 	addExportReportToYAMLFlag(pipelineDiffCmd, &exportReportToYAML)
 	addDisableUdashReportFlag(pipelineDiffCmd, &disableUdashReport)
 

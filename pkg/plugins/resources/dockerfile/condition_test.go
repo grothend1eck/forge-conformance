@@ -159,7 +159,7 @@ func TestDockerfile_Condition(t *testing.T) {
 				files:            tt.files,
 			}
 
-			got, _, gotErr := d.Condition(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}))
+			got, _, gotErr := d.Condition(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, ""))
 			if tt.wantErr != nil {
 				assert.Equal(t, tt.wantErr, gotErr)
 				return

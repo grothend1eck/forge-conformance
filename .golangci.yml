@@ -116,7 +116,7 @@ linters:
       # older GitLab servers keep working.
       - linters:
           - staticcheck
-        path: pkg/plugins/resources/gitlab/mergerequest/merge\.go
+        path: pkg/plugins/resources/gitlab/mergerequest/create\.go
         text: SA1019
       - linters:
           - testpackage

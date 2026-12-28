@@ -15,8 +15,6 @@ type Problem struct {
 	Path string
 	// Message explains the problem.
 	Message string
-	// Missing is set when the problem is a required key that is absent.
-	Missing bool
 }
 
 func (p Problem) String() string {
@@ -63,12 +61,9 @@ func flatten(err *validator.ValidationError, problems *[]Problem) {
 		return
 	}
 
-	_, missing := err.ErrorKind.(*kind.Required)
-
 	*problems = append(*problems, Problem{
 		Path:    strings.Join(err.InstanceLocation, "."),
 		Message: DescribeError(err),
-		Missing: missing,
 	})
 }
 
